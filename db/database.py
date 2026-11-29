@@ -1,7 +1,7 @@
 import os
 
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, declarative_base
 
 load_dotenv()
@@ -50,6 +50,17 @@ def init_db():
         InventoryItem,
         InventoryMovement,
         ActivityLog,
+        RevokedToken,
     )
     Base.metadata.create_all(bind=engine)
+
+
+def ensure_schema_updates():
+    """Safely create new tables/columns on existing databases."""
+    try:
+        init_db()
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image VARCHAR"))
+    except Exception:
+        pass
 

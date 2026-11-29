@@ -10,12 +10,12 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 
 load_dotenv(BASE_DIR / ".env")
 
-SECRET_KEY = "hefiufhishdfids3274"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
-print("JWT SECRET LOADED:", bool(SECRET_KEY))
-print("JWT ALGORITHM:", ALGORITHM)
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET_KEY is not configured")
 
 def create_access_token(user_id: int, role: str) -> str:
 
