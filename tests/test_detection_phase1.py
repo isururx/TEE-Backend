@@ -312,7 +312,7 @@ class DetectionPhase1TestCase(unittest.TestCase):
         protected_res = self.client.get("/api/auth/protected", headers=self._auth_header(self.sup_a))
         self.assertEqual(protected_res.status_code, 200)
         self.assertEqual(protected_res.json()["user"]["id"], self.sup_a.id)
-        blocks_res = self.client.get("/api/blocks")
+        blocks_res = self.client.get("/api/blocks", headers=self._auth_header(self.sup_a))
         self.assertEqual(blocks_res.status_code, 200)
         self.assertEqual(len(blocks_res.json()), 3)
 
