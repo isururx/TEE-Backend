@@ -9,6 +9,7 @@ class UserResponse(BaseModel):
     phone_num: Optional[str] = None
     role: str
     is_active: bool = True
+    profile_image: Optional[str] = None
 
     class Config:
         from_attributes = True

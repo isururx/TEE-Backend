@@ -12,3 +12,4 @@ class User(Base):
     password = Column(String, nullable=False)
     role = Column(String, nullable=False)
     is_active = Column(Boolean, default=True)
+    profile_image = Column(String, nullable=True)
