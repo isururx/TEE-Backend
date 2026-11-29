@@ -24,7 +24,7 @@ UNASSIGNED_DETECTION_ROLES = {"admin", "manager", "estate manager"}
 
 def _authorize_unassigned_detection(current_user: User) -> None:
     """Only estate-level administrators/managers may save an unassigned event."""
-    if not getattr(current_user, "is_active", True):
+    if (getattr(current_user, "status", "active") or "").strip().lower() != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive.",
@@ -40,7 +40,7 @@ def _authorize_unassigned_detection(current_user: User) -> None:
 
 def _authorize_block_access(db: Session, current_user: User, block: PlantationBlock) -> None:
     """Enforce role-based plantation block access using existing DB relationships."""
-    if not getattr(current_user, "is_active", True):
+    if (getattr(current_user, "status", "active") or "").strip().lower() != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive.",

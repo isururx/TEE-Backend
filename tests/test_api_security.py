@@ -42,11 +42,11 @@ class ApiSecurityTestCase(unittest.TestCase):
             self.db.execute(table.delete())
         self.db.commit()
 
-        self.admin = User(id=1, name="admin", email="admin@tee.lk", password="pw", role="Admin", is_active=True)
-        self.manager = User(id=2, name="manager", email="manager@tee.lk", password="pw", role="Manager", is_active=True)
-        self.supervisor = User(id=3, name="supervisor", email="sup@tee.lk", password="pw", role="Supervisor", is_active=True)
-        self.worker = User(id=4, name="worker", email="worker@tee.lk", password="pw", role="Worker", is_active=True)
-        self.inactive = User(id=5, name="inactive", email="inactive@tee.lk", password="pw", role="Admin", is_active=False)
+        self.admin = User(id=1, name="admin", email="admin@tee.lk", password="pw", role="Admin", status="active")
+        self.manager = User(id=2, name="manager", email="manager@tee.lk", password="pw", role="Manager", status="active")
+        self.supervisor = User(id=3, name="supervisor", email="sup@tee.lk", password="pw", role="Supervisor", status="active")
+        self.worker = User(id=4, name="worker", email="worker@tee.lk", password="pw", role="Worker", status="active")
+        self.inactive = User(id=5, name="inactive", email="inactive@tee.lk", password="pw", role="Admin", status="pending")
         self.db.add_all([self.admin, self.manager, self.supervisor, self.worker, self.inactive])
         self.db.flush()
         self.db.add(PlantationBlock(id=1, area=5.0, supervisor_id=self.supervisor.id))
@@ -112,7 +112,7 @@ class ApiSecurityTestCase(unittest.TestCase):
             ("GET", "/api/users", None),
             ("GET", "/api/users/1", None),
             ("PATCH", "/api/users/4/role", {"role": "Admin"}),
-            ("PATCH", "/api/users/4/status", {"is_active": False}),
+            ("PATCH", "/api/users/4/status", {"status": "hold"}),
             ("PUT", "/api/users/4", {"role": "Admin"}),
             ("GET", "/api/workers", None),
             ("GET", "/api/workers/1/tasks", None),
@@ -196,12 +196,12 @@ class ApiSecurityTestCase(unittest.TestCase):
         )
         self.assertEqual(verify_res.status_code, 201, msg=verify_res.text)
         self.assertEqual(verify_res.json()["role"], "Worker")
-        self.assertFalse(verify_res.json()["is_active"])
+        self.assertEqual(verify_res.json()["status"], "pending")
         self.assertIn("approval", verify_res.json()["message"].lower())
 
         created_user = self.db.query(User).filter(User.email == "newmember@tee.lk").first()
         self.assertIsNotNone(created_user)
-        self.assertFalse(created_user.is_active)
+        self.assertEqual(created_user.status, "pending")
         self.assertTrue(created_user.password.startswith("$argon2"))
 
         pending_login = self.client.post(
@@ -214,10 +214,10 @@ class ApiSecurityTestCase(unittest.TestCase):
         approve = self.client.patch(
             f"/api/users/{created_user.id}/status",
             headers=self._headers(self.admin),
-            json={"is_active": True},
+            json={"status": "active"},
         )
         self.assertEqual(approve.status_code, 200)
-        self.assertTrue(approve.json()["is_active"])
+        self.assertEqual(approve.json()["status"], "active")
 
         approved_login = self.client.post(
             "/api/auth/login",
@@ -231,6 +231,59 @@ class ApiSecurityTestCase(unittest.TestCase):
         )
         self.assertEqual(email_login.status_code, 200)
         self.assertEqual(email_login.json()["user_id"], created_user.id)
+
+        # Put user on hold -> cannot log in, but can be reactivated
+        hold_res = self.client.patch(
+            f"/api/users/{created_user.id}/status",
+            headers=self._headers(self.admin),
+            json={"status": "hold"},
+        )
+        self.assertEqual(hold_res.status_code, 200)
+        self.assertEqual(hold_res.json()["status"], "hold")
+
+        hold_login = self.client.post(
+            "/api/auth/login",
+            json={"username": "new_member", "password": "securepassword123"},
+        )
+        self.assertEqual(hold_login.status_code, 403)
+        self.assertIn("hold", hold_login.json()["detail"].lower())
+
+        reactivate_res = self.client.patch(
+            f"/api/users/{created_user.id}/status",
+            headers=self._headers(self.admin),
+            json={"status": "active"},
+        )
+        self.assertEqual(reactivate_res.status_code, 200)
+        self.assertEqual(reactivate_res.json()["status"], "active")
+
+        # Permanently deactivate -> cannot log in, cannot be reactivated, and DELETE is disabled
+        deact_res = self.client.patch(
+            f"/api/users/{created_user.id}/status",
+            headers=self._headers(self.admin),
+            json={"status": "deactivated"},
+        )
+        self.assertEqual(deact_res.status_code, 200)
+        self.assertEqual(deact_res.json()["status"], "deactivated")
+
+        deact_login = self.client.post(
+            "/api/auth/login",
+            json={"username": "new_member", "password": "securepassword123"},
+        )
+        self.assertEqual(deact_login.status_code, 403)
+        self.assertIn("deactivated", deact_login.json()["detail"].lower())
+
+        reactivate_blocked = self.client.patch(
+            f"/api/users/{created_user.id}/status",
+            headers=self._headers(self.admin),
+            json={"status": "active"},
+        )
+        self.assertEqual(reactivate_blocked.status_code, 400)
+
+        delete_disabled = self.client.delete(
+            f"/api/users/{created_user.id}",
+            headers=self._headers(self.admin),
+        )
+        self.assertEqual(delete_disabled.status_code, 405)
 
         dup = self.client.post(
             "/api/auth/register",
@@ -322,11 +375,23 @@ class ApiSecurityTestCase(unittest.TestCase):
         self.assertEqual(search_res.status_code, 200)
         self.assertEqual(len(search_res.json()), 1)
 
-        self_del = self.client.delete(f"/api/users/{self.admin.id}", headers=headers)
-        self.assertEqual(self_del.status_code, 400)
+        self_deact = self.client.patch(
+            f"/api/users/{self.admin.id}/status",
+            headers=headers,
+            json={"status": "deactivated"},
+        )
+        self.assertEqual(self_deact.status_code, 400)
 
         del_res = self.client.delete(f"/api/users/{created_id}", headers=headers)
-        self.assertEqual(del_res.status_code, 204)
+        self.assertEqual(del_res.status_code, 405)
+
+        deact_res = self.client.patch(
+            f"/api/users/{created_id}/status",
+            headers=headers,
+            json={"status": "deactivated"},
+        )
+        self.assertEqual(deact_res.status_code, 200)
+        self.assertEqual(deact_res.json()["status"], "deactivated")
 
     def test_change_password_prevents_reuse(self):
         self.worker.password = "OldPassword123"

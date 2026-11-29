@@ -92,7 +92,7 @@ def register_new_worker(db: Session, data: WorkerCreate) -> dict:
         phone_num=str(data.phone_num),
         password=password_hash,
         role="Worker",
-        is_active=True,
+        status="active",
     )
     db.add(new_user)
     try:
@@ -106,7 +106,7 @@ def register_new_worker(db: Session, data: WorkerCreate) -> dict:
             phone_num=str(data.phone_num),
             password=password_hash,
             role="Worker",
-            is_active=True,
+            status="active",
         )
         db.add(new_user)
         db.flush()

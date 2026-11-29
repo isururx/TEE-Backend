@@ -50,17 +50,17 @@ def get_admin_dashboard(
     _current_user: User = Depends(require_roles(ADMIN_ROLES)),
 ):
     """Return live metrics and recent activity logs for AdminDashboard."""
-    active_users = db.query(func.count(User.id)).filter(User.is_active == True).scalar() or 0
+    active_users = db.query(func.count(User.id)).filter(User.status == "active").scalar() or 0
     total_users = db.query(func.count(User.id)).scalar() or 0
     estate_managers = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True, User.role.ilike("%manager%"))
+        .filter(User.status == "active", User.role.ilike("%manager%"))
         .scalar()
         or 0
     )
     supervisors = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True, User.role.ilike("%supervisor%"))
+        .filter(User.status == "active", User.role.ilike("%supervisor%"))
         .scalar()
         or 0
     )
@@ -116,7 +116,7 @@ def get_operations_dashboard(
 
     supervisors_rows = (
         db.query(User)
-        .filter(User.is_active == True, User.role.ilike("%supervisor%"))
+        .filter(User.status == "active", User.role.ilike("%supervisor%"))
         .order_by(User.id.asc())
         .all()
     )

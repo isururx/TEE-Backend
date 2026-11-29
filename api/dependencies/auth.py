@@ -68,10 +68,16 @@ def get_current_user(
             detail="User not found"
         )
 
-    if not getattr(user, "is_active", True):
+    user_status = (getattr(user, "status", "active") or "").strip().lower()
+    if user_status != "active":
+        detail = {
+            "pending": "Your account is pending administrator approval.",
+            "hold": "Your account is temporarily on hold. Contact an administrator.",
+            "deactivated": "Your account has been permanently deactivated.",
+        }.get(user_status, "User account is inactive")
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User account is inactive"
+            detail=detail,
         )
 
     return user

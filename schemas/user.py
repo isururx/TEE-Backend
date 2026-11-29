@@ -8,7 +8,7 @@ class UserResponse(BaseModel):
     email: str
     phone_num: Optional[str] = None
     role: str
-    is_active: bool = True
+    status: str = "active"
     profile_image: Optional[str] = None
 
     class Config:

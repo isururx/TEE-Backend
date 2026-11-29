@@ -147,11 +147,14 @@ async def login(
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    if not user.is_active:
-        raise HTTPException(
-            status_code=403,
-            detail="Your account is pending administrator approval. Please wait for an administrator to approve your account.",
-        )
+    user_status = (getattr(user, "status", "active") or "").strip().lower()
+    if user_status != "active":
+        detail = {
+            "pending": "Your account is pending administrator approval. Please wait for an administrator to approve your account.",
+            "hold": "Your account is temporarily on hold. Please contact an administrator.",
+            "deactivated": "Your account has been permanently deactivated and can no longer access the system.",
+        }.get(user_status, "Your account is not active.")
+        raise HTTPException(status_code=403, detail=detail)
 
     # Upgrade legacy plain-text passwords (and outdated Argon2 hashes) on successful login.
     if needs_rehash(user.password):
@@ -324,7 +327,7 @@ async def verify_registration_otp(
         phone_num=payload["phone_str"] or None,
         password=payload["password_hash"],
         role="Worker",
-        is_active=False,
+        status="pending",
     )
     db.add(new_user)
     db.flush()
@@ -353,7 +356,7 @@ async def verify_registration_otp(
         "user_id": new_user.id,
         "username": new_user.name,
         "role": new_user.role,
-        "is_active": new_user.is_active,
+        "status": new_user.status,
     }
 
 

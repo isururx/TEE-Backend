@@ -54,7 +54,7 @@ def get_activity_logs(
     )
     active_users = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True)
+        .filter(User.status == "active")
         .scalar()
         or 0
     )

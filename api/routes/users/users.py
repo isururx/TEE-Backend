@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
@@ -20,7 +20,14 @@ from app.api.dependencies.auth import (
 from app.core.password import hash_password, verify_password
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
-from app.db.models.user import User
+from app.db.models.user import (
+    USER_STATUS_ACTIVE,
+    USER_STATUS_DEACTIVATED,
+    USER_STATUS_HOLD,
+    USER_STATUS_PENDING,
+    VALID_USER_STATUSES,
+    User,
+)
 from app.db.models.worker import Worker
 from app.schemas.user import UserResponse
 from app.services.email_service import send_welcome_credentials_email
@@ -55,7 +62,7 @@ class UserRoleUpdate(BaseModel):
 
 
 class UserStatusUpdate(BaseModel):
-    is_active: bool
+    status: str
 
 
 class AdminUserCreate(BaseModel):
@@ -64,7 +71,7 @@ class AdminUserCreate(BaseModel):
     password: str = Field(min_length=6, max_length=128)
     phone_num: Optional[str] = None
     role: str = "Worker"
-    is_active: bool = True
+    status: str = USER_STATUS_ACTIVE
 
 
 class BulkUserCreateRequest(BaseModel):
@@ -89,15 +96,27 @@ AVATAR_DIR = Path(__file__).resolve().parents[4] / "uploads" / "avatars"
 ALLOWED_AVATAR_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 
 
+def _normalize_user_status(raw_status: Optional[str], default: str = USER_STATUS_ACTIVE) -> str:
+    if raw_status is None:
+        return default
+    normalized = raw_status.strip().lower()
+    if normalized not in VALID_USER_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status '{raw_status}'. Allowed values: {', '.join(VALID_USER_STATUSES)}",
+        )
+    return normalized
+
+
 def _serialize_user_profile(user: User, worker: Optional[Worker]) -> dict:
+    user_status = (getattr(user, "status", USER_STATUS_ACTIVE) or USER_STATUS_ACTIVE).strip().lower()
     return {
         "id": user.id,
         "name": user.name,
         "email": user.email,
         "phone_num": user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else ""),
         "role": user.role,
-        "is_active": user.is_active,
-        "status": "Active" if user.is_active else "Deactivated",
+        "status": user_status,
         "address": worker.address if worker else "",
         "employeeId": f"W-{user.id}" if (user.role or "").lower() == "worker" else f"USR-{user.id:03d}",
         "assigned_block": worker.assigned_block if worker else None,
@@ -113,7 +132,7 @@ def _log_activity(db: Session, user_id: Optional[int], action: str, details: str
 def get_users(
     role: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
-    is_active: Optional[bool] = Query(None),
+    status: Optional[str] = Query(None),
     skip: int = Query(0, ge=0),
     limit: Optional[int] = Query(None, ge=1, le=500),
     db: Session = Depends(get_db),
@@ -122,8 +141,9 @@ def get_users(
     query = db.query(User)
     if role:
         query = query.filter(User.role.ilike(role))
-    if is_active is not None:
-        query = query.filter(User.is_active == is_active)
+    if status is not None and status.strip():
+        normalized_filter = _normalize_user_status(status)
+        query = query.filter(func.lower(User.status) == normalized_filter)
     if search and search.strip():
         pat = f"%{search.strip()}%"
         query = query.filter(
@@ -165,7 +185,7 @@ def create_user_by_admin(
         phone_num=(data.phone_num or "").strip() or None,
         password=hash_password(data.password),
         role=data.role.strip() or "Worker",
-        is_active=data.is_active,
+        status=_normalize_user_status(data.status, USER_STATUS_ACTIVE),
     )
     db.add(new_user)
     db.flush()
@@ -205,7 +225,7 @@ def bulk_create_users(
             phone_num=(item.phone_num or "").strip() or None,
             password=hash_password(item.password),
             role=item.role.strip() or "Worker",
-            is_active=item.is_active,
+            status=_normalize_user_status(item.status, USER_STATUS_ACTIVE),
         )
         db.add(new_user)
         db.flush()
@@ -311,44 +331,39 @@ def update_user_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(ADMIN_ROLES)),
 ):
-    if current_user.id == user_id and not data.is_active:
-        raise HTTPException(status_code=400, detail="You cannot deactivate your own account")
+    new_status = _normalize_user_status(data.status)
+
+    if current_user.id == user_id and new_status != USER_STATUS_ACTIVE:
+        raise HTTPException(status_code=400, detail="You cannot deactivate or hold your own account")
 
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    was_active = bool(user.is_active)
-    user.is_active = data.is_active
-    status_label = "Active" if user.is_active else "Deactivated"
-    action_label = "Approved User" if (not was_active and user.is_active) else "Status Changed"
-    _log_activity(db, current_user.id, action_label, f"Set {user.name} status to {status_label}")
+
+    current_status = (getattr(user, "status", USER_STATUS_ACTIVE) or USER_STATUS_ACTIVE).strip().lower()
+    if current_status == USER_STATUS_DEACTIVATED:
+        raise HTTPException(
+            status_code=400,
+            detail="Permanently deactivated accounts cannot be reactivated or modified",
+        )
+
+    user.status = new_status
+    if current_status == USER_STATUS_PENDING and new_status == USER_STATUS_ACTIVE:
+        action_label = "Approved User"
+    elif current_status == USER_STATUS_HOLD and new_status == USER_STATUS_ACTIVE:
+        action_label = "Reactivated User"
+    elif new_status == USER_STATUS_HOLD:
+        action_label = "Put User On Hold"
+    elif new_status == USER_STATUS_DEACTIVATED:
+        action_label = "Deactivated User"
+    else:
+        action_label = "Status Changed"
+
+    _log_activity(db, current_user.id, action_label, f"Set {user.name} status to {new_status}")
     db.commit()
     db.refresh(user)
     worker = db.query(Worker).filter(Worker.id == user_id).first()
     return _serialize_user_profile(user, worker)
-
-
-@router.delete("/{user_id}", status_code=204)
-def delete_user(
-    user_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles(ADMIN_ROLES)),
-):
-    if current_user.id == user_id:
-        raise HTTPException(status_code=400, detail="You cannot delete your own account")
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    deleted_name = user.name
-    db.query(ActivityLog).filter(ActivityLog.user_id == user_id).update({ActivityLog.user_id: None})
-    worker = db.query(Worker).filter(Worker.id == user_id).first()
-    if worker:
-        db.delete(worker)
-    db.delete(user)
-    _log_activity(db, current_user.id, "Deleted User", f"Admin {current_user.name} deleted user {deleted_name}")
-    db.commit()
 
 
 @router.post("/{user_id}/change-password")
