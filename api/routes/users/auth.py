@@ -279,12 +279,22 @@ async def register(
         raise HTTPException(status_code=400, detail="Invalid role selected")
     selected_role = allowed_register_roles[raw_role]
 
+    allowed_genders = {"male": "Male", "female": "Female"}
+    raw_gender = (data.gender or "").strip().lower()
+    if raw_gender and raw_gender not in allowed_genders:
+        raise HTTPException(status_code=400, detail="Invalid gender selected")
+    selected_gender = allowed_genders[raw_gender] if raw_gender else None
+
     password_hash = hash_password(data.password)
     phone_str = (data.phone_num or "").strip()
     nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
+    if not nic_digits:
+        raise HTTPException(status_code=400, detail="Valid NIC number is required")
     phone_digits = "".join(ch for ch in phone_str if ch.isdigit())
+    first_name = (data.first_name or "").strip() or None
+    last_name = (data.last_name or "").strip() or None
     full_name = " ".join(
-        part for part in [(data.first_name or "").strip(), (data.last_name or "").strip()] if part
+        part for part in [first_name or "", last_name or ""] if part
     ) or username
 
     now = datetime.utcnow()
@@ -303,8 +313,11 @@ async def register(
             "phone_digits": phone_digits,
             "dob": data.dob,
             "address": (data.address or "").strip(),
+            "first_name": first_name,
+            "last_name": last_name,
             "full_name": full_name,
             "role": selected_role,
+            "gender": selected_gender,
         },
     }
     background_tasks.add_task(_send_otp_email_bg, email, otp, "registration")
@@ -373,11 +386,17 @@ async def verify_registration_otp(
     selected_role = payload.get("role", "Worker")
     new_user = User(
         name=payload["username"],
+        first_name=payload.get("first_name"),
+        last_name=payload.get("last_name"),
         email=payload["email"],
         phone_num=payload["phone_str"] or None,
         password=payload["password_hash"],
         role=selected_role,
         status="pending",
+        gender=payload.get("gender"),
+        nic=payload.get("nic_digits") or None,
+        dob=payload.get("dob"),
+        address=payload.get("address") or None,
     )
     db.add(new_user)
     db.flush()
@@ -387,11 +406,14 @@ async def verify_registration_otp(
             Worker(
                 id=new_user.id,
                 name=payload["full_name"],
+                first_name=payload.get("first_name"),
+                last_name=payload.get("last_name"),
                 NIC=int(payload["nic_digits"]),
                 dob=payload["dob"],
                 address=payload["address"],
                 email=payload["email"],
                 phone_num=int(payload["phone_digits"]),
+                gender=payload.get("gender"),
                 assigned_block=None,
                 password=payload["password_hash"],
             )

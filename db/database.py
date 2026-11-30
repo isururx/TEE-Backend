@@ -61,6 +61,15 @@ def ensure_schema_updates():
         init_db()
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS nic VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS dob DATE"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS address VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS first_name VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_name VARCHAR"))
+            conn.execute(text("ALTER TABLE workers ADD COLUMN IF NOT EXISTS gender VARCHAR"))
+            conn.execute(text("ALTER TABLE workers ADD COLUMN IF NOT EXISTS first_name VARCHAR"))
+            conn.execute(text("ALTER TABLE workers ADD COLUMN IF NOT EXISTS last_name VARCHAR"))
             has_is_active = conn.execute(
                 text(
                     "SELECT data_type FROM information_schema.columns "

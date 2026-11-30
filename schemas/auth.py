@@ -20,6 +20,7 @@ class RegisterRequest(BaseModel):
     dob: Optional[date] = None
     phone_num: Optional[str] = Field(default=None, max_length=32)
     role: Optional[str] = Field(default="Worker", max_length=32)
+    gender: Optional[str] = Field(default=None, max_length=20)
 
 
 class Verify2FARequest(BaseModel):

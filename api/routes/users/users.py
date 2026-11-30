@@ -110,14 +110,20 @@ def _normalize_user_status(raw_status: Optional[str], default: str = USER_STATUS
 
 def _serialize_user_profile(user: User, worker: Optional[Worker]) -> dict:
     user_status = (getattr(user, "status", USER_STATUS_ACTIVE) or USER_STATUS_ACTIVE).strip().lower()
+    user_dob = worker.dob if worker and worker.dob else getattr(user, "dob", None)
     return {
         "id": user.id,
         "name": user.name,
+        "first_name": getattr(user, "first_name", None) or (getattr(worker, "first_name", None) if worker else None),
+        "last_name": getattr(user, "last_name", None) or (getattr(worker, "last_name", None) if worker else None),
         "email": user.email,
         "phone_num": user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else ""),
         "role": user.role,
         "status": user_status,
-        "address": worker.address if worker else "",
+        "gender": getattr(user, "gender", None) or (getattr(worker, "gender", None) if worker else None),
+        "nic": str(worker.NIC) if worker and worker.NIC else (getattr(user, "nic", None) or ""),
+        "dob": user_dob.isoformat() if user_dob else None,
+        "address": worker.address if worker else (getattr(user, "address", None) or ""),
         "employeeId": f"W-{user.id}" if (user.role or "").lower() == "worker" else f"USR-{user.id:03d}",
         "assigned_block": worker.assigned_block if worker else None,
         "profile_image": getattr(user, "profile_image", None),
