@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from secrets import randbelow, token_urlsafe
+from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -33,6 +34,7 @@ router = APIRouter()
 
 # Temporary in-memory stores. For multi-instance deployments, move these to Redis.
 otp_store = {}
+challenge_store = {}
 reset_otp_store = {}
 password_reset_tokens = {}
 registration_otp_store = {}
@@ -44,13 +46,29 @@ RESET_OTP_RESEND_SECONDS = 60
 
 
 class Verify2FARequest(BaseModel):
-    user_id: int
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
     otp: str
 
 
 class ResendOtpRequest(BaseModel):
-    user_id: int
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
     method: str = "email"
+
+
+def _resolve_challenge_user_id(user_id: Optional[int], challenge_id: Optional[str]) -> int:
+    if challenge_id:
+        resolved = challenge_store.get(challenge_id)
+        if resolved is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Your verification request has expired. Please log in again.",
+            )
+        return resolved
+    if user_id is not None:
+        return user_id
+    raise HTTPException(status_code=400, detail="user_id or challenge_id is required")
 
 
 def _mask_email(email: str) -> str:
@@ -80,7 +98,8 @@ def _send_otp_email_bg(recipient_email: str, otp: str, purpose: str = "2FA") -> 
 
 @router.post("/verify-2fa")
 async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.id == data.user_id).first()
+    target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
+    user = db.query(User).filter(User.id == target_user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -90,12 +109,16 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
 
     if datetime.utcnow() > stored_otp["expires_at"]:
         otp_store.pop(user.id, None)
+        if data.challenge_id:
+            challenge_store.pop(data.challenge_id, None)
         raise HTTPException(status_code=401, detail="Verification code has expired")
 
     if data.otp != stored_otp["otp"]:
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     otp_store.pop(user.id, None)
+    if data.challenge_id:
+        challenge_store.pop(data.challenge_id, None)
     access_token = create_access_token(user_id=user.id, role=user.role)
     db.add(ActivityLog(user_id=user.id, action="Login", details=f"User {user.name} logged in successfully"))
     db.commit()
@@ -115,6 +138,14 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
         "name": user.name,
         "email": user.email,
         "role": user.role,
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "status": user.status,
+            "profile_image": getattr(user, "profile_image", None),
+        },
         "needs_profile_completion": needs_profile_completion,
     }
 
@@ -204,10 +235,16 @@ async def login(
     if user.email:
         background_tasks.add_task(_send_otp_email_bg, user.email, otp, "2FA")
 
+    challenge_id = token_urlsafe(24)
+    challenge_store[challenge_id] = user.id
+
     return {
         "success": True,
         "message": "Verification code sent",
         "requires_2fa": True,
+        "challenge_id": challenge_id,
+        "delivery_method": "email",
+        "delivery_status": "sent" if user.email else "console",
         "user_id": user.id,
         "masked_email": _mask_email(user.email),
         "masked_phone": _mask_phone(user.phone_num),
@@ -366,7 +403,8 @@ async def resend_otp(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    user = db.query(User).filter(User.id == data.user_id).first()
+    target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
+    user = db.query(User).filter(User.id == target_user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -414,10 +452,24 @@ async def resend_otp(
         #         status_code=500,
         #         detail="Unable to send verification code"
         #     )
-        return {"success": True, "message": "Verification code sent via SMS", "method": "sms"}
+        return {
+            "success": True,
+            "message": "Verification code sent via SMS",
+            "method": "sms",
+            "delivery_status": "console",
+            "masked_email": _mask_email(user.email),
+            "masked_phone": _mask_phone(user.phone_num),
+        }
 
     background_tasks.add_task(_send_otp_email_bg, user.email, otp, "2FA")
-    return {"success": True, "message": "Verification code sent via email", "method": "email"}
+    return {
+        "success": True,
+        "message": "Verification code sent via email",
+        "method": "email",
+        "delivery_status": "sent" if user.email else "console",
+        "masked_email": _mask_email(user.email),
+        "masked_phone": _mask_phone(user.phone_num),
+    }
 
 
 @router.post("/forgot-password")
