@@ -268,6 +268,17 @@ async def register(
     if db.query(User).filter(User.name == username).first():
         raise HTTPException(status_code=400, detail="This username is already taken")
 
+    allowed_register_roles = {
+        "worker": "Worker",
+        "supervisor": "Supervisor",
+        "manager": "Manager",
+        "admin": "Admin",
+    }
+    raw_role = (data.role or "Worker").strip().lower()
+    if raw_role not in allowed_register_roles:
+        raise HTTPException(status_code=400, detail="Invalid role selected")
+    selected_role = allowed_register_roles[raw_role]
+
     password_hash = hash_password(data.password)
     phone_str = (data.phone_num or "").strip()
     nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
@@ -293,6 +304,7 @@ async def register(
             "dob": data.dob,
             "address": (data.address or "").strip(),
             "full_name": full_name,
+            "role": selected_role,
         },
     }
     background_tasks.add_task(_send_otp_email_bg, email, otp, "registration")
@@ -358,18 +370,19 @@ async def verify_registration_otp(
         raise HTTPException(status_code=400, detail="This username is already taken")
 
     _sync_sequence(db, "users")
+    selected_role = payload.get("role", "Worker")
     new_user = User(
         name=payload["username"],
         email=payload["email"],
         phone_num=payload["phone_str"] or None,
         password=payload["password_hash"],
-        role="Worker",
+        role=selected_role,
         status="pending",
     )
     db.add(new_user)
     db.flush()
 
-    if payload["nic_digits"] and payload["dob"] and payload["address"] and payload["phone_digits"]:
+    if selected_role == "Worker" and payload["nic_digits"] and payload["dob"] and payload["address"] and payload["phone_digits"]:
         db.add(
             Worker(
                 id=new_user.id,
