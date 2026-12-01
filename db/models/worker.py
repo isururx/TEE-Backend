@@ -8,11 +8,14 @@ class Worker(Base):
 
     id = Column(BigInteger, ForeignKey("users.id"), primary_key=True, index=True)
     name = Column(String, nullable=False)
+    first_name = Column(String, nullable=True)
+    last_name = Column(String, nullable=True)
     NIC = Column(BigInteger, nullable=False)
     dob = Column(Date, nullable=False)
     address = Column(String, nullable=False)
     email = Column(String, nullable=False)
     phone_num = Column(BigInteger, nullable=False)
+    gender = Column(String, nullable=True)
     assigned_block = Column(
         Integer,
         ForeignKey("plantation_blocks.id"),

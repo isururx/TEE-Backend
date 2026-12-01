@@ -1,34 +1,44 @@
 import os
 from datetime import datetime, timedelta
 from secrets import randbelow, token_urlsafe
-from threading import Lock
+from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from starlette.concurrency import run_in_threadpool
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.api.dependencies.auth import normalize_role
 from app.core.password import hash_password, needs_rehash, verify_password
-from app.core.security import create_access_token
+from app.core.security import ALGORITHM, SECRET_KEY, create_access_token
 from app.db.database import get_db
+from app.db.models.activity_log import ActivityLog
+from app.db.models.revoked_token import RevokedToken
 from app.db.models.user import User
 from app.db.models.worker import Worker
 from app.schemas.auth import (
     ForgotPasswordRequest,
     LoginRequest,
+    RegisterRequest,
     ResetPasswordRequest,
+    VerifyRegistrationOtpRequest,
     VerifyResetOtpRequest,
 )
 from app.services.email_service import send_otp_email
 from app.services.sms_service import send_sms
-from app.api.dependencies.auth import get_current_user
+from app.services.worker_service import _sync_sequence
+
 
 router = APIRouter()
 
-# Login challenges are short-lived. For multi-worker production deployments,
-# move this store to Redis (the API contract is already challenge-ID based).
-_login_challenges: dict[str, dict] = {}
-_challenge_lock = Lock()
+# Temporary in-memory stores. For multi-instance deployments, move these to Redis.
+otp_store = {}
+challenge_store = {}
+reset_otp_store = {}
+password_reset_tokens = {}
+registration_otp_store = {}
 
 RESET_OTP_EXPIRY_MINUTES = 5
 RESET_TOKEN_EXPIRY_MINUTES = 10
@@ -42,13 +52,29 @@ password_reset_tokens = {}
 
 
 class Verify2FARequest(BaseModel):
-    challenge_id: str = Field(min_length=20, max_length=128)
-    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
+    otp: str
 
 
 class ResendOtpRequest(BaseModel):
-    challenge_id: str = Field(min_length=20, max_length=128)
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
     method: str = "email"
+
+
+def _resolve_challenge_user_id(user_id: Optional[int], challenge_id: Optional[str]) -> int:
+    if challenge_id:
+        resolved = challenge_store.get(challenge_id)
+        if resolved is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Your verification request has expired. Please log in again.",
+            )
+        return resolved
+    if user_id is not None:
+        return user_id
+    raise HTTPException(status_code=400, detail="user_id or challenge_id is required")
 
 
 def _mask_email(email: str) -> str:
@@ -80,48 +106,38 @@ def _send_otp_email_bg(recipient_email: str, otp: str, purpose: str = "2FA") -> 
         print(f"Background email delivery failed ({type(exc).__name__}).", flush=True)
 
 
-async def _deliver_login_otp(user: User, method: str, otp: str, phone: str | None) -> str:
-    debug_mode = _debug_otp_enabled()
-    destination = user.email if method == "email" else phone
-    if not destination:
-        raise HTTPException(
-            status_code=400,
-            detail="This account does not have a registered " + ("email address" if method == "email" else "phone number"),
-        )
+@router.post("/verify-2fa")
+async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
+    target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
+    user = db.query(User).filter(User.id == target_user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
 
-    if debug_mode:
-        # Explicit opt-in only. Do not enable OTP_DEBUG_LOG in production.
-        print(f"[TEE OTP DEBUG] Login OTP ({method}) for user {user.name}: {otp}", flush=True)
+    stored_otp = otp_store.get(user.id)
+    if not stored_otp:
+        raise HTTPException(status_code=401, detail="No active verification code")
 
-    try:
-        if method == "email":
-            await run_in_threadpool(send_otp_email, destination, otp, "2FA")
-        elif method == "sms":
-            await send_sms(destination, f"TEE Estate System verification code: {otp}. Expires in 5 minutes.")
-        else:
-            raise HTTPException(status_code=400, detail="Unsupported verification method")
-        return "email" if method == "email" else "sms"
-    except HTTPException:
-        raise
-    except Exception as exc:
-        if debug_mode:
-            print(
-                f"[TEE OTP DEBUG] {method.upper()} delivery unavailable ({type(exc).__name__}); "
-                "using terminal OTP for local testing.",
-                flush=True,
-            )
-            return "console"
-        print(f"OTP {method} delivery failed ({type(exc).__name__}).", flush=True)
-        raise HTTPException(
-            status_code=503,
-            detail=f"Could not send the verification code by {method}. Check the server delivery configuration and try again.",
-        ) from exc
+    if datetime.utcnow() > stored_otp["expires_at"]:
+        otp_store.pop(user.id, None)
+        if data.challenge_id:
+            challenge_store.pop(data.challenge_id, None)
+        raise HTTPException(status_code=401, detail="Verification code has expired")
 
+    if data.otp != stored_otp["otp"]:
+        raise HTTPException(status_code=401, detail="Invalid verification code")
 
-async def _issue_login_challenge(user: User, method: str, db: Session) -> dict:
-    method = method.lower()
-    if method not in {"email", "sms"}:
-        raise HTTPException(status_code=400, detail="Verification method must be email or sms")
+    otp_store.pop(user.id, None)
+    if data.challenge_id:
+        challenge_store.pop(data.challenge_id, None)
+    access_token = create_access_token(user_id=user.id, role=user.role)
+    db.add(ActivityLog(user_id=user.id, action="Login", details=f"User {user.name} logged in successfully"))
+    db.commit()
+
+    role_norm = normalize_role(user.role)
+    if role_norm in {"worker", "field worker"}:
+        needs_profile_completion = db.query(Worker).filter(Worker.id == user.id).first() is None
+    else:
+        needs_profile_completion = not (user.phone_num or "").strip()
 
     worker = db.query(Worker).filter(Worker.id == user.id).first()
     phone = user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else None)
@@ -146,13 +162,22 @@ async def _issue_login_challenge(user: User, method: str, db: Session) -> dict:
         }
     return {
         "success": True,
-        "requires_2fa": True,
-        "challenge_id": challenge_id,
-        "delivery_method": method,
-        "delivery_status": delivery,
-        "masked_email": _mask_email(user.email),
-        "masked_phone": _mask_phone(phone),
-        "expires_in_seconds": 300,
+        "message": "2FA verification successful",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user_id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "user": {
+            "id": user.id,
+            "name": user.name,
+            "email": user.email,
+            "role": user.role,
+            "status": user.status,
+            "profile_image": getattr(user, "profile_image", None),
+        },
+        "needs_profile_completion": needs_profile_completion,
     }
 
 
@@ -161,15 +186,38 @@ async def login(
     data: LoginRequest,
     db: Session = Depends(get_db),
 ):
-    username = data.username.strip()
-    user = db.query(User).filter(User.name == username).first()
-    if not user or not verify_password(data.password, user.password):
-        # Same response for unknown username and incorrect password.
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid username or password")
+    identifier = (data.username or "").strip()
+    if not identifier:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
-    if not user.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is inactive")
+    user = (
+        db.query(User)
+        .filter(
+            or_(
+                User.name == identifier,
+                User.email.ilike(identifier),
+            )
+        )
+        .first()
+    )
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
 
+    if not verify_password(data.password, user.password):
+        db.add(ActivityLog(user_id=user.id, action="Login Attempt", details=f"Failed login attempt for {user.name}"))
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    user_status = (getattr(user, "status", "active") or "").strip().lower()
+    if user_status != "active":
+        detail = {
+            "pending": "Your account is pending administrator approval. Please wait for an administrator to approve your account.",
+            "hold": "Your account is temporarily on hold. Please contact an administrator.",
+            "deactivated": "Your account has been permanently deactivated and can no longer access the system.",
+        }.get(user_status, "Your account is not active.")
+        raise HTTPException(status_code=403, detail=detail)
+
+    # Upgrade legacy plain-text passwords (and outdated Argon2 hashes) on successful login.
     if needs_rehash(user.password):
         upgraded_hash = hash_password(data.password)
         user.password = upgraded_hash
@@ -181,42 +229,233 @@ async def login(
     return await _issue_login_challenge(user, data.method, db)
 
 
-@router.post("/verify-2fa")
-async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
-    now = datetime.utcnow()
-    with _challenge_lock:
-        challenge = _login_challenges.get(data.challenge_id)
-        if not challenge:
-            raise HTTPException(status_code=401, detail="Verification challenge is invalid or expired")
-        if now > challenge["expires_at"]:
-            _login_challenges.pop(data.challenge_id, None)
-            raise HTTPException(status_code=401, detail="Verification code has expired")
-        challenge["attempts"] += 1
-        if challenge["attempts"] > 5:
-            _login_challenges.pop(data.challenge_id, None)
-            raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please log in again.")
-        if not __import__("hmac").compare_digest(data.otp, challenge["otp"]):
-            raise HTTPException(status_code=401, detail="Invalid verification code")
-        user_id = challenge["user_id"]
-        _login_challenges.pop(data.challenge_id, None)
+    print(f"[TEE OTP] Login OTP (email) for user {user.name}: {otp}", flush=True)
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=403, detail="User account is unavailable")
+    # 7. Send OTP through Text.lk
+    # try:
+    #
+    #     sms_message = (
+    #         f"TEE verification code: {otp}. "
+    #         "This code will expire in 5 minutes."
+    #     )
+    #
+    #     sms_response = await send_sms(
+    #         recipient=user.phone_num,
+    #         message=sms_message
+    #     )
+    #
+    #     print("SMS response:", sms_response)
+    #
+    # except Exception as e:
+    #
+    #     # Remove OTP if SMS failed
+    #     otp_store.pop(user.id, None)
+    #
+    #     print("SMS sending error:", repr(e))
+    #
+    #     raise HTTPException(
+    #         status_code=500,
+    #         detail="Unable to send verification code"
+    #     )
+
+    # Send OTP via Email in background if configured
+    if user.email:
+        background_tasks.add_task(_send_otp_email_bg, user.email, otp, "2FA")
+
+    challenge_id = token_urlsafe(24)
+    challenge_store[challenge_id] = user.id
 
     return {
         "success": True,
-        "message": "Verification successful",
-        "access_token": create_access_token(user_id=user.id, role=user.role),
-        "token_type": "bearer",
-        "expires_in": 3600,
-        "user": {
-            "id": user.id,
-            "user_id": user.id,
-            "name": user.name,
-            "email": user.email,
-            "role": user.role,
+        "message": "Verification code sent",
+        "requires_2fa": True,
+        "challenge_id": challenge_id,
+        "delivery_method": "email",
+        "delivery_status": "sent" if user.email else "console",
+        "user_id": user.id,
+        "masked_email": _mask_email(user.email),
+        "masked_phone": _mask_phone(user.phone_num),
+    }
+
+
+@router.post("/register")
+async def register(
+    data: RegisterRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    username = data.username.strip()
+    email = data.email.strip().lower()
+    if not username or not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Valid username and email are required")
+
+    if db.query(User).filter(User.email.ilike(email)).first():
+        raise HTTPException(status_code=400, detail="An account with this email already exists")
+
+    if db.query(User).filter(User.name == username).first():
+        raise HTTPException(status_code=400, detail="This username is already taken")
+
+    allowed_register_roles = {
+        "worker": "Worker",
+        "supervisor": "Supervisor",
+        "manager": "Manager",
+        "admin": "Admin",
+    }
+    raw_role = (data.role or "Worker").strip().lower()
+    if raw_role not in allowed_register_roles:
+        raise HTTPException(status_code=400, detail="Invalid role selected")
+    selected_role = allowed_register_roles[raw_role]
+
+    allowed_genders = {"male": "Male", "female": "Female"}
+    raw_gender = (data.gender or "").strip().lower()
+    if raw_gender and raw_gender not in allowed_genders:
+        raise HTTPException(status_code=400, detail="Invalid gender selected")
+    selected_gender = allowed_genders[raw_gender] if raw_gender else None
+
+    password_hash = hash_password(data.password)
+    phone_str = (data.phone_num or "").strip()
+    nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
+    if not nic_digits:
+        raise HTTPException(status_code=400, detail="Valid NIC number is required")
+    phone_digits = "".join(ch for ch in phone_str if ch.isdigit())
+    first_name = (data.first_name or "").strip() or None
+    last_name = (data.last_name or "").strip() or None
+    full_name = " ".join(
+        part for part in [first_name or "", last_name or ""] if part
+    ) or username
+
+    now = datetime.utcnow()
+    otp = f"{randbelow(1000000):06d}"
+    registration_otp_store[email] = {
+        "otp": otp,
+        "created_at": now,
+        "expires_at": now + timedelta(minutes=RESET_OTP_EXPIRY_MINUTES),
+        "attempts": 0,
+        "payload": {
+            "username": username,
+            "email": email,
+            "phone_str": phone_str,
+            "password_hash": password_hash,
+            "nic_digits": nic_digits,
+            "phone_digits": phone_digits,
+            "dob": data.dob,
+            "address": (data.address or "").strip(),
+            "first_name": first_name,
+            "last_name": last_name,
+            "full_name": full_name,
+            "role": selected_role,
+            "gender": selected_gender,
         },
+    }
+    background_tasks.add_task(_send_otp_email_bg, email, otp, "registration")
+    return {
+        "success": True,
+        "requires_email_verification": True,
+        "message": "A 6-digit verification code has been sent to your email. Enter the code to create your account.",
+        "email": email,
+        "masked_email": _mask_email(email),
+    }
+
+
+@router.post("/resend-registration-otp")
+async def resend_registration_otp(
+    data: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+):
+    email = data.email.strip().lower()
+    stored = registration_otp_store.get(email)
+    if not stored:
+        raise HTTPException(status_code=400, detail="No pending registration found for this email. Please submit the form again.")
+
+    now = datetime.utcnow()
+    otp = f"{randbelow(1000000):06d}"
+    stored["otp"] = otp
+    stored["created_at"] = now
+    stored["expires_at"] = now + timedelta(minutes=RESET_OTP_EXPIRY_MINUTES)
+    stored["attempts"] = 0
+    background_tasks.add_task(_send_otp_email_bg, email, otp, "registration")
+    return {
+        "success": True,
+        "message": "A new verification code has been sent to your email.",
+        "masked_email": _mask_email(email),
+    }
+
+
+@router.post("/verify-registration-otp", status_code=201)
+async def verify_registration_otp(
+    data: VerifyRegistrationOtpRequest,
+    db: Session = Depends(get_db),
+):
+    email = data.email.strip().lower()
+    stored = registration_otp_store.get(email)
+    if not stored or datetime.utcnow() > stored["expires_at"]:
+        registration_otp_store.pop(email, None)
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code")
+
+    stored["attempts"] += 1
+    if stored["attempts"] > RESET_OTP_MAX_ATTEMPTS:
+        registration_otp_store.pop(email, None)
+        raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please register again.")
+
+    if data.otp != stored["otp"]:
+        raise HTTPException(status_code=400, detail="Invalid or expired verification code")
+
+    payload = stored["payload"]
+    if db.query(User).filter(User.email.ilike(payload["email"])).first():
+        registration_otp_store.pop(email, None)
+        raise HTTPException(status_code=400, detail="An account with this email already exists")
+
+    if db.query(User).filter(User.name == payload["username"]).first():
+        registration_otp_store.pop(email, None)
+        raise HTTPException(status_code=400, detail="This username is already taken")
+
+    _sync_sequence(db, "users")
+    selected_role = payload.get("role", "Worker")
+    new_user = User(
+        name=payload["username"],
+        first_name=payload.get("first_name"),
+        last_name=payload.get("last_name"),
+        email=payload["email"],
+        phone_num=payload["phone_str"] or None,
+        password=payload["password_hash"],
+        role=selected_role,
+        status="pending",
+        gender=payload.get("gender"),
+        nic=payload.get("nic_digits") or None,
+        dob=payload.get("dob"),
+        address=payload.get("address") or None,
+    )
+    db.add(new_user)
+    db.flush()
+
+    if selected_role == "Worker" and payload["nic_digits"] and payload["dob"] and payload["address"] and payload["phone_digits"]:
+        db.add(
+            Worker(
+                id=new_user.id,
+                name=payload["full_name"],
+                first_name=payload.get("first_name"),
+                last_name=payload.get("last_name"),
+                NIC=int(payload["nic_digits"]),
+                dob=payload["dob"],
+                address=payload["address"],
+                email=payload["email"],
+                phone_num=int(payload["phone_digits"]),
+                gender=payload.get("gender"),
+                assigned_block=None,
+                password=payload["password_hash"],
+            )
+        )
+
+    db.commit()
+    db.refresh(new_user)
+    registration_otp_store.pop(email, None)
+    return {
+        "success": True,
+        "message": "Your account has been created. Please wait for administrator approval — this may take some time.",
+        "user_id": new_user.id,
+        "username": new_user.name,
+        "role": new_user.role,
+        "status": new_user.status,
     }
 
 
@@ -225,41 +464,19 @@ async def resend_otp(
     data: ResendOtpRequest,
     db: Session = Depends(get_db),
 ):
-    method = data.method.lower()
-    if method not in {"email", "sms"}:
-        raise HTTPException(status_code=400, detail="Verification method must be email or sms")
+    target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
+    user = db.query(User).filter(User.id == target_user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
 
-    now = datetime.utcnow()
-    with _challenge_lock:
-        challenge = _login_challenges.get(data.challenge_id)
-        if not challenge or now > challenge["expires_at"]:
-            _login_challenges.pop(data.challenge_id, None)
-            raise HTTPException(status_code=401, detail="Verification challenge is invalid or expired")
-        if (now - challenge["last_sent_at"]).total_seconds() < 60:
-            raise HTTPException(status_code=429, detail="Please wait before requesting another code")
-        user_id = challenge["user_id"]
+    method = (data.method or "email").lower()
+    if method not in ("email", "sms"):
+        raise HTTPException(status_code=400, detail="Unsupported verification method")
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_active:
-        raise HTTPException(status_code=403, detail="User account is unavailable")
-    worker = db.query(Worker).filter(Worker.id == user.id).first()
-    phone = user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else None)
-
-    otp = f"{randbelow(1_000_000):06d}"
-    delivery = await _deliver_login_otp(user, method, otp, phone)
-    with _challenge_lock:
-        challenge = _login_challenges.get(data.challenge_id)
-        if not challenge or now > challenge["expires_at"]:
-            _login_challenges.pop(data.challenge_id, None)
-            raise HTTPException(status_code=401, detail="Verification challenge is invalid or expired")
-        challenge.update({
-            "otp": otp,
-            "method": method,
-            "attempts": 0,
-            "created_at": now,
-            "expires_at": now + timedelta(minutes=5),
-            "last_sent_at": now,
-        })
+    if method == "email" and not user.email:
+        raise HTTPException(status_code=400, detail="User email is not configured")
+    if method == "sms" and not user.phone_num:
+        raise HTTPException(status_code=400, detail="User phone number is not configured")
 
     return {
         "success": True,
@@ -357,11 +574,50 @@ async def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_d
         password_reset_tokens.pop(data.reset_token, None)
         raise HTTPException(status_code=400, detail="Invalid or expired password reset token")
 
+    if verify_password(data.new_password, user.password):
+        raise HTTPException(status_code=400, detail="New password cannot be the same as your current password")
+
     new_hash = hash_password(data.new_password)
     user.password = new_hash
     worker = db.query(Worker).filter(Worker.id == user.id).first()
     if worker:
         worker.password = new_hash
+
+    db.add(ActivityLog(user_id=user.id, action="Password Reset", details=f"Password reset completed for {user.name}"))
     db.commit()
     password_reset_tokens.pop(data.reset_token, None)
     return {"success": True, "message": "Password reset successful"}
+
+
+_optional_bearer = HTTPBearer(auto_error=False)
+
+
+@router.post("/logout")
+async def logout(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
+    db: Session = Depends(get_db),
+):
+    if credentials and credentials.credentials:
+        token = credentials.credentials
+        user_id_int = None
+        expires_at = None
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            sub = payload.get("sub")
+            if sub is not None:
+                user_id_int = int(sub)
+            exp = payload.get("exp")
+            if exp is not None:
+                expires_at = datetime.utcfromtimestamp(exp)
+        except (JWTError, TypeError, ValueError):
+            pass
+
+        if not db.query(RevokedToken).filter(RevokedToken.token == token).first():
+            db.add(RevokedToken(token=token, expires_at=expires_at))
+        if user_id_int is not None:
+            user = db.query(User).filter(User.id == user_id_int).first()
+            if user:
+                db.add(ActivityLog(user_id=user.id, action="Logout", details=f"User {user.name} logged out"))
+        db.commit()
+
+    return {"success": True, "message": "Logged out successfully"}

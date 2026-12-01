@@ -2,12 +2,12 @@ from datetime import datetime, timedelta, timezone
 
 from jose import jwt
 
-# Retained as requested. This is a development convenience, not a production-safe
-# secret-management strategy; rotate it before deploying to a public environment.
-SECRET_KEY = "hefiufhishdfids3274"
+SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
+if not SECRET_KEY:
+    raise RuntimeError("JWT_SECRET_KEY is not configured")
 
 def create_access_token(user_id: int, role: str) -> str:
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)

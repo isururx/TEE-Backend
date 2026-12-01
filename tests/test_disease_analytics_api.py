@@ -43,19 +43,19 @@ class DiseaseAnalyticsApiTestCase(unittest.TestCase):
 
         self.admin = User(
             id=1, name="Admin", email="api-admin@tee.lk",
-            password="test", role="Admin", is_active=True,
+            password="test", role="Admin", status="active",
         )
         self.supervisor = User(
             id=2, name="Supervisor", email="api-supervisor@tee.lk",
-            password="test", role="Supervisor", is_active=True,
+            password="test", role="Supervisor", status="active",
         )
         self.other_supervisor = User(
             id=3, name="Other Supervisor", email="api-other@tee.lk",
-            password="test", role="Supervisor", is_active=True,
+            password="test", role="Supervisor", status="active",
         )
         self.worker = User(
             id=4, name="Worker", email="api-worker@tee.lk",
-            password="test", role="Worker", is_active=True,
+            password="test", role="Worker", status="active",
         )
         self.db.add_all([
             self.admin, self.supervisor, self.other_supervisor, self.worker,

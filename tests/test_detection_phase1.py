@@ -60,14 +60,14 @@ class DetectionPhase1TestCase(unittest.TestCase):
         for idx, name in enumerate(CLASS_NAMES, start=1):
             self.db.add(Disease(id=idx, name=name, description=f"{name} description"))
 
-        self.admin = User(id=1, name="admin_user", email="admin@tee.lk", password="pw", role="Admin", is_active=True)
-        self.manager = User(id=2, name="manager_user", email="manager@tee.lk", password="pw", role="Manager", is_active=True)
-        self.sup_a = User(id=3, name="sup_a", email="supa@tee.lk", password="pw", role="Supervisor", is_active=True)
-        self.sup_b = User(id=4, name="sup_b", email="supb@tee.lk", password="pw", role="supervisor", is_active=True)
-        self.worker_assigned = User(id=5, name="worker_a", email="workera@tee.lk", password="pw", role="Worker", is_active=True)
-        self.worker_unassigned = User(id=6, name="worker_b", email="workerb@tee.lk", password="pw", role="Field Worker", is_active=True)
-        self.inactive_user = User(id=7, name="inactive", email="inactive@tee.lk", password="pw", role="Admin", is_active=False)
-        self.unknown_role_user = User(id=8, name="guest", email="guest@tee.lk", password="pw", role="Guest", is_active=True)
+        self.admin = User(id=1, name="admin_user", email="admin@tee.lk", password="pw", role="Admin", status="active")
+        self.manager = User(id=2, name="manager_user", email="manager@tee.lk", password="pw", role="Manager", status="active")
+        self.sup_a = User(id=3, name="sup_a", email="supa@tee.lk", password="pw", role="Supervisor", status="active")
+        self.sup_b = User(id=4, name="sup_b", email="supb@tee.lk", password="pw", role="supervisor", status="active")
+        self.worker_assigned = User(id=5, name="worker_a", email="workera@tee.lk", password="pw", role="Worker", status="active")
+        self.worker_unassigned = User(id=6, name="worker_b", email="workerb@tee.lk", password="pw", role="Field Worker", status="active")
+        self.inactive_user = User(id=7, name="inactive", email="inactive@tee.lk", password="pw", role="Admin", status="pending")
+        self.unknown_role_user = User(id=8, name="guest", email="guest@tee.lk", password="pw", role="Guest", status="active")
 
         self.db.add_all([
             self.admin, self.manager, self.sup_a, self.sup_b,
@@ -312,7 +312,7 @@ class DetectionPhase1TestCase(unittest.TestCase):
         protected_res = self.client.get("/api/auth/protected", headers=self._auth_header(self.sup_a))
         self.assertEqual(protected_res.status_code, 200)
         self.assertEqual(protected_res.json()["user"]["id"], self.sup_a.id)
-        blocks_res = self.client.get("/api/blocks")
+        blocks_res = self.client.get("/api/blocks", headers=self._auth_header(self.sup_a))
         self.assertEqual(blocks_res.status_code, 200)
         self.assertEqual(len(blocks_res.json()), 3)
 

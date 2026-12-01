@@ -6,6 +6,14 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.dependencies.auth import (
+    ADMIN_ROLES,
+    MANAGEMENT_ROLES,
+    OPERATIONS_ROLES,
+    get_current_user,
+    require_roles,
+    require_self_or_roles,
+)
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
 from app.db.models.attendance import Attendance
@@ -37,19 +45,22 @@ def _task_progress(status: Optional[str]) -> int:
 
 
 @router.get("/admin")
-def get_admin_dashboard(db: Session = Depends(get_db)):
+def get_admin_dashboard(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(ADMIN_ROLES)),
+):
     """Return live metrics and recent activity logs for AdminDashboard."""
-    active_users = db.query(func.count(User.id)).filter(User.is_active == True).scalar() or 0
+    active_users = db.query(func.count(User.id)).filter(User.status == "active").scalar() or 0
     total_users = db.query(func.count(User.id)).scalar() or 0
     estate_managers = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True, User.role.ilike("%manager%"))
+        .filter(User.status == "active", User.role.ilike("%manager%"))
         .scalar()
         or 0
     )
     supervisors = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True, User.role.ilike("%supervisor%"))
+        .filter(User.status == "active", User.role.ilike("%supervisor%"))
         .scalar()
         or 0
     )
@@ -85,7 +96,10 @@ def get_admin_dashboard(db: Session = Depends(get_db)):
 
 
 @router.get("/operations")
-def get_operations_dashboard(db: Session = Depends(get_db)):
+def get_operations_dashboard(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+):
     """Return live workers, suppliers, low-stock items, tasks, blocks, and attendance for Manager/Supervisor dashboards."""
     workers_rows = db.query(Worker).order_by(Worker.id.asc()).all()
     workers = [
@@ -102,7 +116,7 @@ def get_operations_dashboard(db: Session = Depends(get_db)):
 
     supervisors_rows = (
         db.query(User)
-        .filter(User.is_active == True, User.role.ilike("%supervisor%"))
+        .filter(User.status == "active", User.role.ilike("%supervisor%"))
         .order_by(User.id.asc())
         .all()
     )
@@ -124,7 +138,7 @@ def get_operations_dashboard(db: Session = Depends(get_db)):
 
     low_stock_rows = (
         db.query(InventoryItem)
-        .filter(InventoryItem.quantity <= InventoryItem.reorder_point)
+        .filter(InventoryItem.quantity <= InventoryItem.min_threshold)
         .order_by(InventoryItem.quantity.asc())
         .all()
     )
@@ -132,10 +146,10 @@ def get_operations_dashboard(db: Session = Depends(get_db)):
         {
             "id": item.id,
             "item": item.name,
-            "quantity": f"{item.quantity}",
-            "threshold": f"{item.reorder_point}",
-            "level": "Critical" if item.quantity <= max(1, item.reorder_point // 2) else "Warning",
-            "statusClass": "badge-danger" if item.quantity <= max(1, item.reorder_point // 2) else "badge-warning",
+            "quantity": f"{item.quantity:g} {item.unit or ''}".strip(),
+            "threshold": f"{item.min_threshold:g} {item.unit or ''}".strip(),
+            "level": "Critical" if item.quantity <= max(1.0, item.min_threshold / 2) else "Warning",
+            "statusClass": "badge-danger" if item.quantity <= max(1.0, item.min_threshold / 2) else "badge-warning",
         }
         for item in low_stock_rows
     ]
@@ -178,8 +192,13 @@ def get_operations_dashboard(db: Session = Depends(get_db)):
 
 
 @router.get("/worker/{worker_id}")
-def get_worker_dashboard_summary(worker_id: int, db: Session = Depends(get_db)):
+def get_worker_dashboard_summary(
+    worker_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """Return today's attendance/shift summary for a worker."""
+    require_self_or_roles(worker_id, current_user, OPERATIONS_ROLES)
     today_att = (
         db.query(Attendance)
         .filter(Attendance.worker_id == worker_id, Attendance.Date == date.today())
@@ -193,7 +212,11 @@ def get_worker_dashboard_summary(worker_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/suppliers")
-def create_dashboard_supplier(data: SupplierCreate, db: Session = Depends(get_db)):
+def create_dashboard_supplier(
+    data: SupplierCreate,
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+):
     supplier = Supplier(
         name=data.name,
         categories=data.category or "General Supplies",
@@ -213,7 +236,11 @@ def create_dashboard_supplier(data: SupplierCreate, db: Session = Depends(get_db
 
 
 @router.delete("/suppliers/{supplier_id}")
-def delete_dashboard_supplier(supplier_id: int, db: Session = Depends(get_db)):
+def delete_dashboard_supplier(
+    supplier_id: int,
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+):
     supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier not found")
@@ -223,7 +250,11 @@ def delete_dashboard_supplier(supplier_id: int, db: Session = Depends(get_db)):
 
 
 @router.delete("/disease-history/{block_id}")
-def clear_block_disease_history(block_id: int, db: Session = Depends(get_db)):
+def clear_block_disease_history(
+    block_id: int,
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
+):
     deleted = (
         db.query(DiseaseDetection)
         .filter(DiseaseDetection.block_id == block_id)
