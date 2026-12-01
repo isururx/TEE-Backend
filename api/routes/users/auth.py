@@ -620,37 +620,3 @@ async def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_d
     db.commit()
     password_reset_tokens.pop(data.reset_token, None)
     return {"success": True, "message": "Password reset successful"}
-
-
-_optional_bearer = HTTPBearer(auto_error=False)
-
-
-@router.post("/logout")
-async def logout(
-    credentials: HTTPAuthorizationCredentials | None = Depends(_optional_bearer),
-    db: Session = Depends(get_db),
-):
-    if credentials and credentials.credentials:
-        token = credentials.credentials
-        user_id_int = None
-        expires_at = None
-        try:
-            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-            sub = payload.get("sub")
-            if sub is not None:
-                user_id_int = int(sub)
-            exp = payload.get("exp")
-            if exp is not None:
-                expires_at = datetime.utcfromtimestamp(exp)
-        except (JWTError, TypeError, ValueError):
-            pass
-
-        if not db.query(RevokedToken).filter(RevokedToken.token == token).first():
-            db.add(RevokedToken(token=token, expires_at=expires_at))
-        if user_id_int is not None:
-            user = db.query(User).filter(User.id == user_id_int).first()
-            if user:
-                db.add(ActivityLog(user_id=user.id, action="Logout", details=f"User {user.name} logged out"))
-        db.commit()
-
-    return {"success": True, "message": "Logged out successfully"}
