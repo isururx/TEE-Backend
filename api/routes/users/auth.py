@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timedelta
 from secrets import randbelow, token_urlsafe
 from typing import Optional
@@ -44,6 +45,11 @@ RESET_TOKEN_EXPIRY_MINUTES = 10
 RESET_OTP_MAX_ATTEMPTS = 5
 RESET_OTP_RESEND_SECONDS = 60
 
+# Existing password-reset flow retained for compatibility. It should also be
+# moved to persistent storage before horizontal scaling.
+reset_otp_store = {}
+password_reset_tokens = {}
+
 
 class Verify2FARequest(BaseModel):
     user_id: Optional[int] = None
@@ -73,27 +79,31 @@ def _resolve_challenge_user_id(user_id: Optional[int], challenge_id: Optional[st
 
 def _mask_email(email: str) -> str:
     if not email or "@" not in email:
-        return "user***@gmail.com"
+        return "your registered email"
     local, domain = email.split("@", 1)
-    prefix = local[:3] if len(local) >= 3 else local[:1]
+    prefix = local[:2] if len(local) > 2 else local[:1]
     return f"{prefix}***@{domain}"
 
 
-def _mask_phone(phone: str) -> str:
+def _mask_phone(phone: str | None) -> str:
     if not phone:
         return "Not set"
     cleaned = phone.strip()
-    if len(cleaned) <= 4:
-        return cleaned
-    return f"{cleaned[:3]} *** {cleaned[-4:]}"
+    return f"{cleaned[:3]} *** {cleaned[-4:]}" if len(cleaned) > 4 else cleaned
+
+
+def _debug_otp_enabled() -> bool:
+    return os.getenv("OTP_DEBUG_LOG", "false").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _send_otp_email_bg(recipient_email: str, otp: str, purpose: str = "2FA") -> None:
+    """Password-reset compatibility sender. Never prints codes unless debug is enabled."""
+    if _debug_otp_enabled():
+        print(f"[TEE OTP DEBUG] {purpose} code for {recipient_email}: {otp}", flush=True)
     try:
         send_otp_email(recipient_email=recipient_email, otp=otp, purpose=purpose)
     except Exception as exc:
-        # Do not log OTP values or SMTP credentials.
-        print("Background email sending error:", type(exc).__name__)
+        print(f"Background email delivery failed ({type(exc).__name__}).", flush=True)
 
 
 @router.post("/verify-2fa")
@@ -129,6 +139,27 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
     else:
         needs_profile_completion = not (user.phone_num or "").strip()
 
+    worker = db.query(Worker).filter(Worker.id == user.id).first()
+    phone = user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else None)
+    if method == "email" and not user.email:
+        raise HTTPException(status_code=400, detail="No email address is configured for this account")
+    if method == "sms" and not phone:
+        raise HTTPException(status_code=400, detail="No phone number is configured for this account")
+
+    challenge_id = token_urlsafe(32)
+    otp = f"{randbelow(1_000_000):06d}"
+    delivery = await _deliver_login_otp(user, method, otp, phone)
+    now = datetime.utcnow()
+    with _challenge_lock:
+        _login_challenges[challenge_id] = {
+            "user_id": user.id,
+            "otp": otp,
+            "method": method,
+            "created_at": now,
+            "expires_at": now + timedelta(minutes=5),
+            "attempts": 0,
+            "last_sent_at": now,
+        }
     return {
         "success": True,
         "message": "2FA verification successful",
@@ -153,7 +184,6 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
 @router.post("/login")
 async def login(
     data: LoginRequest,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     identifier = (data.username or "").strip()
@@ -196,11 +226,8 @@ async def login(
             worker.password = upgraded_hash
         db.commit()
 
-    otp = f"{randbelow(1000000):06d}"
-    otp_store[user.id] = {
-        "otp": otp,
-        "expires_at": datetime.utcnow() + timedelta(minutes=5),
-    }
+    return await _issue_login_challenge(user, data.method, db)
+
 
     print(f"[TEE OTP] Login OTP (email) for user {user.name}: {otp}", flush=True)
 
@@ -435,7 +462,6 @@ async def verify_registration_otp(
 @router.post("/resend-otp")
 async def resend_otp(
     data: ResendOtpRequest,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
@@ -452,59 +478,34 @@ async def resend_otp(
     if method == "sms" and not user.phone_num:
         raise HTTPException(status_code=400, detail="User phone number is not configured")
 
-    otp = f"{randbelow(1000000):06d}"
-    otp_store[user.id] = {
-        "otp": otp,
-        "expires_at": datetime.utcnow() + timedelta(minutes=5),
-    }
-
-    print(f"[TEE OTP] Resend OTP ({method}) for user {user.name}: {otp}", flush=True)
-
-    if method == "sms":
-        # 7. Send OTP through Text.lk
-        # try:
-        #
-        #     sms_message = (
-        #         f"TEE verification code: {otp}. "
-        #         "This code will expire in 5 minutes."
-        #     )
-        #
-        #     sms_response = await send_sms(
-        #         recipient=user.phone_num,
-        #         message=sms_message
-        #     )
-        #
-        #     print("SMS response:", sms_response)
-        #
-        # except Exception as e:
-        #
-        #     # Remove OTP if SMS failed
-        #     otp_store.pop(user.id, None)
-        #
-        #     print("SMS sending error:", repr(e))
-        #
-        #     raise HTTPException(
-        #         status_code=500,
-        #         detail="Unable to send verification code"
-        #     )
-        return {
-            "success": True,
-            "message": "Verification code sent via SMS",
-            "method": "sms",
-            "delivery_status": "console",
-            "masked_email": _mask_email(user.email),
-            "masked_phone": _mask_phone(user.phone_num),
-        }
-
-    background_tasks.add_task(_send_otp_email_bg, user.email, otp, "2FA")
     return {
         "success": True,
-        "message": "Verification code sent via email",
-        "method": "email",
-        "delivery_status": "sent" if user.email else "console",
+        "message": "Verification code sent",
+        "delivery_method": method,
+        "delivery_status": delivery,
         "masked_email": _mask_email(user.email),
-        "masked_phone": _mask_phone(user.phone_num),
+        "masked_phone": _mask_phone(phone),
+        "expires_in_seconds": 300,
     }
+
+
+@router.get("/me")
+async def get_me(current_user: User = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "user_id": current_user.id,
+        "name": current_user.name,
+        "email": current_user.email,
+        "role": current_user.role,
+        "is_active": current_user.is_active,
+    }
+
+
+@router.post("/logout")
+async def logout():
+    # Access tokens are stateless and remain valid until their 60-minute expiry.
+    # The frontend clears its local session immediately.
+    return {"success": True, "message": "Logged out"}
 
 
 @router.post("/forgot-password")
@@ -515,21 +516,16 @@ async def forgot_password(
 ):
     email = data.email.strip().lower()
     user = db.query(User).filter(User.email.ilike(email)).first()
-
-    # Keep the response identical whether the email exists or not.
-    generic_response = {
-        "success": True,
-        "message": "If the email is registered, a password reset code will be sent.",
-    }
+    response = {"success": True, "message": "If the email is registered, a password reset code will be sent."}
     if not user:
-        return generic_response
+        return response
 
     now = datetime.utcnow()
     previous = reset_otp_store.get(email)
     if previous and (now - previous["created_at"]).total_seconds() < RESET_OTP_RESEND_SECONDS:
-        return generic_response
+        return response
 
-    otp = f"{randbelow(1000000):06d}"
+    otp = f"{randbelow(1_000_000):06d}"
     reset_otp_store[email] = {
         "user_id": user.id,
         "otp": otp,
@@ -538,14 +534,13 @@ async def forgot_password(
         "attempts": 0,
     }
     background_tasks.add_task(_send_otp_email_bg, user.email, otp, "password reset")
-    return generic_response
+    return response
 
 
 @router.post("/verify-reset-otp")
 async def verify_reset_otp(data: VerifyResetOtpRequest):
     email = data.email.strip().lower()
     stored = reset_otp_store.get(email)
-
     if not stored or datetime.utcnow() > stored["expires_at"]:
         reset_otp_store.pop(email, None)
         raise HTTPException(status_code=400, detail="Invalid or expired reset code")
@@ -554,8 +549,7 @@ async def verify_reset_otp(data: VerifyResetOtpRequest):
     if stored["attempts"] > RESET_OTP_MAX_ATTEMPTS:
         reset_otp_store.pop(email, None)
         raise HTTPException(status_code=429, detail="Too many incorrect attempts")
-
-    if data.otp != stored["otp"]:
+    if not __import__("hmac").compare_digest(data.otp, stored["otp"]):
         raise HTTPException(status_code=400, detail="Invalid or expired reset code")
 
     reset_otp_store.pop(email, None)
@@ -564,19 +558,12 @@ async def verify_reset_otp(data: VerifyResetOtpRequest):
         "user_id": stored["user_id"],
         "expires_at": datetime.utcnow() + timedelta(minutes=RESET_TOKEN_EXPIRY_MINUTES),
     }
-    return {
-        "success": True,
-        "message": "Reset code verified",
-        "reset_token": reset_token,
-        "expires_in_minutes": RESET_TOKEN_EXPIRY_MINUTES,
-    }
+    return {"success": True, "message": "Reset code verified", "reset_token": reset_token,
+            "expires_in_minutes": RESET_TOKEN_EXPIRY_MINUTES}
 
 
 @router.post("/reset-password")
-async def reset_password(
-    data: ResetPasswordRequest,
-    db: Session = Depends(get_db),
-):
+async def reset_password(data: ResetPasswordRequest, db: Session = Depends(get_db)):
     reset_data = password_reset_tokens.get(data.reset_token)
     if not reset_data or datetime.utcnow() > reset_data["expires_at"]:
         password_reset_tokens.pop(data.reset_token, None)

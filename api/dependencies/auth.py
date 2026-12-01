@@ -9,8 +9,7 @@ from app.db.database import get_db
 from app.db.models.revoked_token import RevokedToken
 from app.db.models.user import User
 
-
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 ADMIN_ROLES = frozenset({"admin"})
 MANAGEMENT_ROLES = frozenset({"admin", "manager", "estate manager"})
@@ -28,30 +27,13 @@ def normalize_role(role: str | None) -> str:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
-    token = credentials.credentials
-
-    try:
-        payload = jwt.decode(
-            token,
-            SECRET_KEY,
-            algorithms=[ALGORITHM]
-        )
-
-        user_id = payload.get("sub")
-
-        if user_id is None:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid authentication token"
-            )
-        user_id_int = int(user_id)
-
-    except (JWTError, TypeError, ValueError):
+    if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token"
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     if db.query(RevokedToken).filter(RevokedToken.token == token).first():
@@ -65,7 +47,8 @@ def get_current_user(
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found"
+            detail="Invalid or expired authentication token",
+            headers={"WWW-Authenticate": "Bearer"},
         )
 
     user_status = (getattr(user, "status", "active") or "").strip().lower()
