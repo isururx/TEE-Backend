@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.api.dependencies.auth import normalize_role
+from app.api.dependencies.auth import get_current_user, normalize_role
 from app.core.password import hash_password, needs_rehash, verify_password
 from app.core.security import ALGORITHM, SECRET_KEY, create_access_token
 from app.db.database import get_db
@@ -139,27 +139,6 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
     else:
         needs_profile_completion = not (user.phone_num or "").strip()
 
-    worker = db.query(Worker).filter(Worker.id == user.id).first()
-    phone = user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else None)
-    if method == "email" and not user.email:
-        raise HTTPException(status_code=400, detail="No email address is configured for this account")
-    if method == "sms" and not phone:
-        raise HTTPException(status_code=400, detail="No phone number is configured for this account")
-
-    challenge_id = token_urlsafe(32)
-    otp = f"{randbelow(1_000_000):06d}"
-    delivery = await _deliver_login_otp(user, method, otp, phone)
-    now = datetime.utcnow()
-    with _challenge_lock:
-        _login_challenges[challenge_id] = {
-            "user_id": user.id,
-            "otp": otp,
-            "method": method,
-            "created_at": now,
-            "expires_at": now + timedelta(minutes=5),
-            "attempts": 0,
-            "last_sent_at": now,
-        }
     return {
         "success": True,
         "message": "2FA verification successful",
@@ -184,6 +163,7 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
 @router.post("/login")
 async def login(
     data: LoginRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     identifier = (data.username or "").strip()
@@ -226,8 +206,11 @@ async def login(
             worker.password = upgraded_hash
         db.commit()
 
-    return await _issue_login_challenge(user, data.method, db)
-
+    otp = f"{randbelow(1000000):06d}"
+    otp_store[user.id] = {
+        "otp": otp,
+        "expires_at": datetime.utcnow() + timedelta(minutes=5),
+    }
 
     print(f"[TEE OTP] Login OTP (email) for user {user.name}: {otp}", flush=True)
 
@@ -462,6 +445,7 @@ async def verify_registration_otp(
 @router.post("/resend-otp")
 async def resend_otp(
     data: ResendOtpRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     target_user_id = _resolve_challenge_user_id(data.user_id, data.challenge_id)
@@ -473,10 +457,33 @@ async def resend_otp(
     if method not in ("email", "sms"):
         raise HTTPException(status_code=400, detail="Unsupported verification method")
 
+    worker = db.query(Worker).filter(Worker.id == user.id).first()
+    phone = user.phone_num or (str(worker.phone_num) if worker and worker.phone_num else "")
     if method == "email" and not user.email:
         raise HTTPException(status_code=400, detail="User email is not configured")
-    if method == "sms" and not user.phone_num:
+    if method == "sms" and not phone:
         raise HTTPException(status_code=400, detail="User phone number is not configured")
+
+    otp = f"{randbelow(1000000):06d}"
+    otp_store[user.id] = {
+        "otp": otp,
+        "expires_at": datetime.utcnow() + timedelta(minutes=5),
+    }
+    print(f"[TEE OTP] Resend OTP ({method}) for user {user.name}: {otp}", flush=True)
+
+    delivery = "console"
+    if method == "email" and user.email:
+        background_tasks.add_task(_send_otp_email_bg, user.email, otp, "2FA")
+        delivery = "sent"
+    elif method == "sms" and os.getenv("TEXTLK_API_TOKEN", "").strip():
+        try:
+            await send_sms(
+                recipient=phone,
+                message=f"TEE verification code: {otp}. This code will expire in 5 minutes.",
+            )
+            delivery = "sent"
+        except Exception as exc:
+            print("SMS sending error:", repr(exc))
 
     return {
         "success": True,
@@ -497,14 +504,40 @@ async def get_me(current_user: User = Depends(get_current_user)):
         "name": current_user.name,
         "email": current_user.email,
         "role": current_user.role,
-        "is_active": current_user.is_active,
+        "status": current_user.status,
     }
 
 
+_optional_bearer = HTTPBearer(auto_error=False)
+
+
 @router.post("/logout")
-async def logout():
-    # Access tokens are stateless and remain valid until their 60-minute expiry.
-    # The frontend clears its local session immediately.
+async def logout(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(_optional_bearer),
+    db: Session = Depends(get_db),
+):
+    if credentials and credentials.credentials:
+        token = credentials.credentials
+        user_id_int = None
+        expires_at = None
+        try:
+            payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+            sub = payload.get("sub")
+            if sub is not None:
+                user_id_int = int(sub)
+            exp = payload.get("exp")
+            if exp is not None:
+                expires_at = datetime.utcfromtimestamp(exp)
+        except (JWTError, TypeError, ValueError):
+            pass
+
+        if not db.query(RevokedToken).filter(RevokedToken.token == token).first():
+            db.add(RevokedToken(token=token, expires_at=expires_at))
+        if user_id_int is not None:
+            user = db.query(User).filter(User.id == user_id_int).first()
+            if user:
+                db.add(ActivityLog(user_id=user.id, action="Logout", details=f"User {user.name} logged out"))
+        db.commit()
     return {"success": True, "message": "Logged out"}
 
 
