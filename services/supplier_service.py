@@ -57,3 +57,10 @@ def update_supplier(db: Session, supplier_id: int, supplier_data: SupplierUpdate
     db.commit()
     db.refresh(supplier)
     return supplier
+
+def delete_supplier(db: Session, supplier_id: int) -> None:
+    """Delete a supplier by ID, raising 404 if not found."""
+    supplier = get_supplier_by_id(db, supplier_id)
+    db.delete(supplier)
+    db.commit()
+    return None
