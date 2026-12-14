@@ -2,6 +2,7 @@ from sqlalchemy.orm import Session
 from typing import List, Optional
 from fastapi import HTTPException, status
 from app.db.models.supplier import Supplier
+from app.db.models.inventory_items import InventoryItem
 from app.schemas.supplier import SupplierCreate, SupplierUpdate
 
 # Initialize supplier service file (Step 14)
@@ -59,8 +60,14 @@ def update_supplier(db: Session, supplier_id: int, supplier_data: SupplierUpdate
     return supplier
 
 def delete_supplier(db: Session, supplier_id: int) -> None:
-    """Delete a supplier by ID, raising 404 if not found."""
+    """Delete a supplier by ID, raising 404 if not found or 400 if linked to inventory."""
     supplier = get_supplier_by_id(db, supplier_id)
+    linked_item = db.query(InventoryItem).filter(InventoryItem.supplier_id == supplier_id).first()
+    if linked_item:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete supplier because it is linked to existing inventory items"
+        )
     db.delete(supplier)
     db.commit()
     return None
