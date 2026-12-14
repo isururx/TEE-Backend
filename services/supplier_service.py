@@ -23,3 +23,37 @@ def get_supplier_by_id(db: Session, supplier_id: int) -> Supplier:
 def get_supplier_by_email(db: Session, email: str) -> Optional[Supplier]:
     """Retrieve a supplier by email (useful for duplicate checks)."""
     return db.query(Supplier).filter(Supplier.email == email).first()
+
+def create_supplier(db: Session, supplier_data: SupplierCreate) -> Supplier:
+    """Create a new supplier after checking for duplicate email."""
+    existing_supplier = get_supplier_by_email(db, supplier_data.email)
+    if existing_supplier:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Supplier with email '{supplier_data.email}' already exists"
+        )
+    new_supplier = Supplier(**supplier_data.model_dump(exclude_none=True))
+    db.add(new_supplier)
+    db.commit()
+    db.refresh(new_supplier)
+    return new_supplier
+
+def update_supplier(db: Session, supplier_id: int, supplier_data: SupplierUpdate) -> Supplier:
+    """Update an existing supplier's details."""
+    supplier = get_supplier_by_id(db, supplier_id)
+    update_data = supplier_data.model_dump(exclude_unset=True, exclude_none=True)
+
+    if "email" in update_data and update_data["email"] != supplier.email:
+        existing_supplier = get_supplier_by_email(db, update_data["email"])
+        if existing_supplier and existing_supplier.id != supplier_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Supplier with email '{update_data['email']}' already exists"
+            )
+
+    for field, value in update_data.items():
+        setattr(supplier, field, value)
+
+    db.commit()
+    db.refresh(supplier)
+    return supplier
