@@ -19,3 +19,7 @@ def get_supplier_by_id(db: Session, supplier_id: int) -> Supplier:
             detail=f"Supplier with ID {supplier_id} not found"
         )
     return supplier
+
+def get_supplier_by_email(db: Session, email: str) -> Optional[Supplier]:
+    """Retrieve a supplier by email (useful for duplicate checks)."""
+    return db.query(Supplier).filter(Supplier.email == email).first()
