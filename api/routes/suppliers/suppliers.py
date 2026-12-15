@@ -26,3 +26,12 @@ def list_suppliers(
 @router.get("/{supplier_id}", response_model=SupplierOut)
 def get_supplier(supplier_id: int, db: Session = Depends(get_db)):
     return supplier_service.get_supplier_by_id(db, supplier_id)
+
+
+@router.put("/{supplier_id}", response_model=SupplierOut)
+def update_supplier(
+    supplier_id: int,
+    supplier: SupplierUpdate,
+    db: Session = Depends(get_db),
+):
+    return supplier_service.update_supplier(db, supplier_id, supplier)
