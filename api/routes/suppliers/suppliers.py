@@ -12,3 +12,12 @@ router = APIRouter()
 @router.post("", response_model=SupplierOut, status_code=status.HTTP_201_CREATED)
 def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db)):
     return supplier_service.create_supplier(db, supplier)
+
+
+@router.get("", response_model=List[SupplierOut])
+def list_suppliers(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return supplier_service.get_all_suppliers(db, skip=skip, limit=limit)
