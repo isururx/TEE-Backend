@@ -33,3 +33,23 @@ def list_inventory_items(
         category=category,
         search=search,
     )
+
+
+@router.get("/{item_id}", response_model=InventoryItemOut)
+def get_inventory_item(item_id: int, db: Session = Depends(get_db)):
+    return inventory_service.get_item_by_id(db, item_id)
+
+
+@router.put("/{item_id}", response_model=InventoryItemOut)
+def update_inventory_item(
+    item_id: int,
+    item: InventoryItemUpdate,
+    db: Session = Depends(get_db),
+):
+    return inventory_service.update_item(db, item_id, item)
+
+
+@router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_inventory_item(item_id: int, db: Session = Depends(get_db)):
+    inventory_service.delete_item(db, item_id)
+    return None
