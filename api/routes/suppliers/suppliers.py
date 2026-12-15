@@ -35,3 +35,9 @@ def update_supplier(
     db: Session = Depends(get_db),
 ):
     return supplier_service.update_supplier(db, supplier_id, supplier)
+
+
+@router.delete("/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    supplier_service.delete_supplier(db, supplier_id)
+    return None
