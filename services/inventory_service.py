@@ -29,4 +29,14 @@ def get_all_items(
         )
     return query.order_by(InventoryItem.id.asc()).offset(skip).limit(limit).all()
 
+def get_item_by_id(db: Session, item_id: int) -> InventoryItem:
+    """Retrieve an inventory item by ID, raising 404 if not found."""
+    item = db.query(InventoryItem).filter(InventoryItem.id == item_id).first()
+    if not item:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Inventory item with ID {item_id} not found",
+        )
+    return item
+
 
