@@ -7,3 +7,8 @@ from app.schemas.supplier import SupplierCreate, SupplierUpdate, SupplierOut
 from app.services import supplier_service
 
 router = APIRouter()
+
+
+@router.post("", response_model=SupplierOut, status_code=status.HTTP_201_CREATED)
+def create_supplier(supplier: SupplierCreate, db: Session = Depends(get_db)):
+    return supplier_service.create_supplier(db, supplier)
