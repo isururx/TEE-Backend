@@ -3,6 +3,7 @@ from typing import List, Optional
 from fastapi import HTTPException, status
 from app.db.models.inventory_items import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
+from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier
 from app.schemas.inventory import (
     InventoryItemCreate,
@@ -128,5 +129,47 @@ def get_movements_for_item(
         .limit(limit)
         .all()
     )
+
+def record_movement(
+    db: Session,
+    movement_data: InventoryMovementCreate,
+    recorded_by: Optional[int] = None,
+) -> InventoryMovement:
+    """Record a stock movement (IN or OUT) for an inventory item."""
+    item = get_item_by_id(db, movement_data.item_id)
+
+    movement_type = movement_data.movement_type.strip().upper()
+    if movement_type not in ("IN", "OUT"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="movement_type must be either 'IN' or 'OUT'",
+        )
+
+    if movement_data.quantity <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Movement quantity must be greater than zero",
+        )
+
+    if movement_data.block_id is not None:
+        block = db.query(PlantationBlock).filter(PlantationBlock.id == movement_data.block_id).first()
+        if not block:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Plantation block with ID {movement_data.block_id} not found",
+            )
+
+    new_movement = InventoryMovement(
+        item_id=item.id,
+        movement_type=movement_type,
+        quantity=movement_data.quantity,
+        purpose=movement_data.purpose,
+        block_id=movement_data.block_id,
+        recorded_by=recorded_by,
+    )
+    db.add(new_movement)
+    db.commit()
+    db.refresh(new_movement)
+    return new_movement
 
 
