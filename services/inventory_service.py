@@ -39,4 +39,19 @@ def get_item_by_id(db: Session, item_id: int) -> InventoryItem:
         )
     return item
 
+def create_item(db: Session, item_data: InventoryItemCreate) -> InventoryItem:
+    """Create a new inventory item after validating optional supplier_id."""
+    if item_data.supplier_id is not None:
+        supplier = db.query(Supplier).filter(Supplier.id == item_data.supplier_id).first()
+        if not supplier:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Supplier with ID {item_data.supplier_id} not found",
+            )
+    new_item = InventoryItem(**item_data.model_dump())
+    db.add(new_item)
+    db.commit()
+    db.refresh(new_item)
+    return new_item
+
 
