@@ -177,6 +177,12 @@ def record_movement(
         block_id=movement_data.block_id,
         recorded_by=recorded_by,
     )
+
+    if movement_type == "IN":
+        item.quantity = available_qty + movement_data.quantity
+    else:
+        item.quantity = available_qty - movement_data.quantity
+
     db.add(new_movement)
     db.commit()
     db.refresh(new_movement)
