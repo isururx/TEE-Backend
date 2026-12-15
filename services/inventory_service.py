@@ -95,4 +95,21 @@ def get_low_stock_items(db: Session) -> List[InventoryItem]:
         .all()
     )
 
+def get_all_movements(
+    db: Session,
+    skip: int = 0,
+    limit: int = 100,
+    movement_type: Optional[str] = None,
+) -> List[InventoryMovement]:
+    """Retrieve all inventory movements ordered by most recent first."""
+    query = db.query(InventoryMovement)
+    if movement_type:
+        query = query.filter(InventoryMovement.movement_type == movement_type.upper())
+    return (
+        query.order_by(InventoryMovement.timestamp.desc(), InventoryMovement.id.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
 
