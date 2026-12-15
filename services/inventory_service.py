@@ -1,3 +1,4 @@
+import logging
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from fastapi import HTTPException, status
@@ -10,6 +11,9 @@ from app.schemas.inventory import (
     InventoryItemUpdate,
     InventoryMovementCreate,
 )
+from app.services.email_service import send_low_stock_alert
+
+logger = logging.getLogger(__name__)
 
 def get_all_items(
     db: Session,
@@ -135,9 +139,7 @@ def record_movement(
     movement_data: InventoryMovementCreate,
     recorded_by: Optional[int] = None,
 ) -> InventoryMovement:
-    """Record a stock movement (IN or OUT) for an inventory item."""
-    item = get_item_by_id(db, movement_data.item_id)
-
+    """Record a stock movement (IN or OUT) and update item quantity atomically within a DB transaction."""
     movement_type = movement_data.movement_type.strip().upper()
     if movement_type not in ("IN", "OUT"):
         raise HTTPException(
@@ -151,41 +153,71 @@ def record_movement(
             detail="Movement quantity must be greater than zero",
         )
 
-    available_qty = item.quantity if item.quantity is not None else 0.0
-    if movement_type == "OUT" and available_qty < movement_data.quantity:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Insufficient stock for '{item.name}'. "
-                f"Available: {available_qty} {item.unit}, requested: {movement_data.quantity} {item.unit}"
-            ),
+    try:
+        item = (
+            db.query(InventoryItem)
+            .filter(InventoryItem.id == movement_data.item_id)
+            .with_for_update()
+            .first()
         )
-
-    if movement_data.block_id is not None:
-        block = db.query(PlantationBlock).filter(PlantationBlock.id == movement_data.block_id).first()
-        if not block:
+        if not item:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Plantation block with ID {movement_data.block_id} not found",
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Inventory item with ID {movement_data.item_id} not found",
             )
 
-    new_movement = InventoryMovement(
-        item_id=item.id,
-        movement_type=movement_type,
-        quantity=movement_data.quantity,
-        purpose=movement_data.purpose,
-        block_id=movement_data.block_id,
-        recorded_by=recorded_by,
-    )
+        available_qty = item.quantity if item.quantity is not None else 0.0
+        if movement_type == "OUT" and available_qty < movement_data.quantity:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Insufficient stock for '{item.name}'. "
+                    f"Available: {available_qty} {item.unit}, requested: {movement_data.quantity} {item.unit}"
+                ),
+            )
 
-    if movement_type == "IN":
-        item.quantity = available_qty + movement_data.quantity
-    else:
-        item.quantity = available_qty - movement_data.quantity
+        if movement_data.block_id is not None:
+            block = db.query(PlantationBlock).filter(PlantationBlock.id == movement_data.block_id).first()
+            if not block:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Plantation block with ID {movement_data.block_id} not found",
+                )
 
-    db.add(new_movement)
-    db.commit()
-    db.refresh(new_movement)
+        new_movement = InventoryMovement(
+            item_id=item.id,
+            movement_type=movement_type,
+            quantity=movement_data.quantity,
+            purpose=movement_data.purpose,
+            block_id=movement_data.block_id,
+            recorded_by=recorded_by,
+        )
+
+        if movement_type == "IN":
+            item.quantity = available_qty + movement_data.quantity
+        else:
+            item.quantity = available_qty - movement_data.quantity
+
+        db.add(new_movement)
+        db.commit()
+        db.refresh(new_movement)
+        db.refresh(item)
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to record stock movement: {exc}",
+        )
+
+    if movement_type == "OUT" and item.quantity <= item.min_threshold:
+        try:
+            send_low_stock_alert(item)
+        except Exception as exc:
+            logger.warning("Failed to dispatch low stock alert for item %s: %s", item.id, exc)
+
     return new_movement
 
 
