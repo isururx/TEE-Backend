@@ -11,3 +11,8 @@ from app.schemas.inventory import (
 from app.services import inventory_service
 
 router = APIRouter()
+
+
+@router.post("", response_model=InventoryItemOut, status_code=status.HTTP_201_CREATED)
+def create_inventory_item(item: InventoryItemCreate, db: Session = Depends(get_db)):
+    return inventory_service.create_item(db, item)
