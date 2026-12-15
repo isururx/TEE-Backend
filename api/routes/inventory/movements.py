@@ -16,3 +16,13 @@ def record_inventory_movement(
     db: Session = Depends(get_db),
 ):
     return inventory_service.record_movement(db, movement, recorded_by=recorded_by)
+
+
+@router.get("/item/{item_id}", response_model=List[InventoryMovementOut])
+def get_item_movements(
+    item_id: int,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return inventory_service.get_movements_for_item(db, item_id, skip=skip, limit=limit)
