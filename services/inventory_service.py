@@ -112,4 +112,21 @@ def get_all_movements(
         .all()
     )
 
+def get_movements_for_item(
+    db: Session,
+    item_id: int,
+    skip: int = 0,
+    limit: int = 100,
+) -> List[InventoryMovement]:
+    """Retrieve stock movement history for a specific inventory item."""
+    get_item_by_id(db, item_id)
+    return (
+        db.query(InventoryMovement)
+        .filter(InventoryMovement.item_id == item_id)
+        .order_by(InventoryMovement.timestamp.desc(), InventoryMovement.id.desc())
+        .offset(skip)
+        .limit(limit)
+        .all()
+    )
+
 
