@@ -35,6 +35,11 @@ def list_inventory_items(
     )
 
 
+@router.get("/alerts/low-stock", response_model=List[InventoryItemOut])
+def get_low_stock_alerts(db: Session = Depends(get_db)):
+    return inventory_service.get_low_stock_items(db)
+
+
 @router.get("/{item_id}", response_model=InventoryItemOut)
 def get_inventory_item(item_id: int, db: Session = Depends(get_db)):
     return inventory_service.get_item_by_id(db, item_id)
