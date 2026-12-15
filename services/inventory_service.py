@@ -86,4 +86,13 @@ def delete_item(db: Session, item_id: int) -> None:
     db.commit()
     return None
 
+def get_low_stock_items(db: Session) -> List[InventoryItem]:
+    """Retrieve all inventory items whose quantity is at or below their minimum threshold."""
+    return (
+        db.query(InventoryItem)
+        .filter(InventoryItem.quantity <= InventoryItem.min_threshold)
+        .order_by(InventoryItem.quantity.asc(), InventoryItem.id.asc())
+        .all()
+    )
+
 
