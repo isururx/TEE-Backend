@@ -39,19 +39,38 @@ def get_item_by_id(db: Session, item_id: int) -> InventoryItem:
         )
     return item
 
-def create_item(db: Session, item_data: InventoryItemCreate) -> InventoryItem:
-    """Create a new inventory item after validating optional supplier_id."""
-    if item_data.supplier_id is not None:
-        supplier = db.query(Supplier).filter(Supplier.id == item_data.supplier_id).first()
+def _validate_supplier(db: Session, supplier_id: Optional[int]) -> None:
+    """Validate that a provided supplier_id exists in the database."""
+    if supplier_id is not None:
+        supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
         if not supplier:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Supplier with ID {item_data.supplier_id} not found",
+                detail=f"Supplier with ID {supplier_id} not found",
             )
+
+def create_item(db: Session, item_data: InventoryItemCreate) -> InventoryItem:
+    """Create a new inventory item after validating optional supplier_id."""
+    _validate_supplier(db, item_data.supplier_id)
     new_item = InventoryItem(**item_data.model_dump())
     db.add(new_item)
     db.commit()
     db.refresh(new_item)
     return new_item
+
+def update_item(db: Session, item_id: int, item_data: InventoryItemUpdate) -> InventoryItem:
+    """Update an existing inventory item's details."""
+    item = get_item_by_id(db, item_id)
+    update_data = item_data.model_dump(exclude_unset=True, exclude_none=True)
+
+    if "supplier_id" in update_data:
+        _validate_supplier(db, update_data["supplier_id"])
+
+    for field, value in update_data.items():
+        setattr(item, field, value)
+
+    db.commit()
+    db.refresh(item)
+    return item
 
 
