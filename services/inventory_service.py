@@ -73,4 +73,17 @@ def update_item(db: Session, item_id: int, item_data: InventoryItemUpdate) -> In
     db.refresh(item)
     return item
 
+def delete_item(db: Session, item_id: int) -> None:
+    """Delete an inventory item by ID, raising 404 if not found or 400 if movements exist."""
+    item = get_item_by_id(db, item_id)
+    linked_movement = db.query(InventoryMovement).filter(InventoryMovement.item_id == item_id).first()
+    if linked_movement:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete inventory item because it has recorded stock movements",
+        )
+    db.delete(item)
+    db.commit()
+    return None
+
 
