@@ -21,3 +21,8 @@ def list_suppliers(
     db: Session = Depends(get_db),
 ):
     return supplier_service.get_all_suppliers(db, skip=skip, limit=limit)
+
+
+@router.get("/{supplier_id}", response_model=SupplierOut)
+def get_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    return supplier_service.get_supplier_by_id(db, supplier_id)
