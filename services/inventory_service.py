@@ -151,6 +151,16 @@ def record_movement(
             detail="Movement quantity must be greater than zero",
         )
 
+    available_qty = item.quantity if item.quantity is not None else 0.0
+    if movement_type == "OUT" and available_qty < movement_data.quantity:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Insufficient stock for '{item.name}'. "
+                f"Available: {available_qty} {item.unit}, requested: {movement_data.quantity} {item.unit}"
+            ),
+        )
+
     if movement_data.block_id is not None:
         block = db.query(PlantationBlock).filter(PlantationBlock.id == movement_data.block_id).first()
         if not block:
