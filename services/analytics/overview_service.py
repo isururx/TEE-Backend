@@ -37,6 +37,12 @@ def _resolve_period(
     return resolved_start, resolved_end, start_at, end_exclusive
 
 
+def _percentage_change(current: float, previous: float) -> Optional[float]:
+    if previous == 0:
+        return None
+    return round(((current - previous) / abs(previous)) * 100, 1)
+
+
 def _scope_query(query, block_column, block_ids):
     if block_ids is not None:
         return query.filter(block_column.in_(block_ids))
@@ -102,6 +108,23 @@ def get_overview_summary(
     )
     detection_query = _scope_query(detection_query, DiseaseDetection.block_id, scoped_block_ids)
     detection_events = detection_query.count()
+    period_days = (period_end - period_start).days + 1
+    previous_start = period_start - timedelta(days=period_days)
+    previous_end = period_start - timedelta(days=1)
+    previous_start_at = datetime.combine(previous_start, time.min)
+    previous_end_exclusive = datetime.combine(previous_end + timedelta(days=1), time.min)
+
+    previous_detection_query = (
+        db.query(DiseaseDetection)
+        .filter(
+            DiseaseDetection.timestamp >= previous_start_at,
+            DiseaseDetection.timestamp < previous_end_exclusive,
+        )
+    )
+    previous_detection_query = _scope_query(
+        previous_detection_query, DiseaseDetection.block_id, scoped_block_ids
+    )
+    previous_detection_events = previous_detection_query.count()
     healthy_detections = detection_query.filter(Disease.name.ilike("%healthy%")).count()
     diseased_detections = max(0, detection_events - healthy_detections)
 
@@ -124,6 +147,16 @@ def get_overview_summary(
     )
     harvest_query = _scope_query(harvest_query, HarvestRecord.block_id, scoped_block_ids)
     total_harvest_kg = float(harvest_query.scalar() or 0.0)
+    previous_harvest_query = db.query(
+        func.coalesce(func.sum(HarvestRecord.quantity_kg), 0.0)
+    ).filter(
+        HarvestRecord.date >= previous_start,
+        HarvestRecord.date <= previous_end,
+    )
+    previous_harvest_query = _scope_query(
+        previous_harvest_query, HarvestRecord.block_id, scoped_block_ids
+    )
+    previous_harvest_kg = float(previous_harvest_query.scalar() or 0.0)
 
     task_query = db.query(Task).filter(
         Task.created_at >= start_at,
@@ -148,6 +181,23 @@ def get_overview_summary(
     completion_rate = (
         round((completed_tasks / total_tasks) * 100, 1)
         if total_tasks
+        else 0.0
+    )
+
+    previous_task_query = db.query(Task).filter(
+        Task.created_at >= previous_start_at,
+        Task.created_at < previous_end_exclusive,
+    )
+    previous_task_query = _scope_query(
+        previous_task_query, Task.plantation_block_id, scoped_block_ids
+    )
+    previous_total_tasks = previous_task_query.count()
+    previous_completed_tasks = previous_task_query.filter(
+        normalized_status.in_(["FINISHED", "COMPLETED"])
+    ).count()
+    previous_completion_rate = (
+        round((previous_completed_tasks / previous_total_tasks) * 100, 1)
+        if previous_total_tasks
         else 0.0
     )
 
@@ -237,4 +287,27 @@ def get_overview_summary(
             ),
         },
         "recent_activity": activities[:10],
+        "period_comparison": {
+            "disease_detections": {
+                "current": int(detection_events),
+                "previous": int(previous_detection_events),
+                "change_percent": _percentage_change(
+                    float(detection_events), float(previous_detection_events)
+                ),
+            },
+            "harvested_kg": {
+                "current": round(total_harvest_kg, 2),
+                "previous": round(previous_harvest_kg, 2),
+                "change_percent": _percentage_change(
+                    total_harvest_kg, previous_harvest_kg
+                ),
+            },
+            "task_completion_rate": {
+                "current": completion_rate,
+                "previous": previous_completion_rate,
+                "change_percentage_points": round(
+                    completion_rate - previous_completion_rate, 1
+                ),
+            },
+        },
     }
