@@ -26,7 +26,7 @@ class OverviewPeriodMetric(BaseModel):
 class OverviewPeriodComparison(BaseModel):
     disease_detections: OverviewPeriodMetric
     harvested_kg: OverviewPeriodMetric
-    task_completion_rate: OverviewPeriodMetric
+    task_completion_rate: Optional[OverviewPeriodMetric] = None
 
 
 class OverviewTaskCompletion(BaseModel):
