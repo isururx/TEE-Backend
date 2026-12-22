@@ -38,6 +38,13 @@ class OverviewInventoryAlertItem(BaseModel):
     severity: str
 
 
+class OverviewWorkerSummary(BaseModel):
+    worker_id: int
+    name: str
+    block_id: Optional[int] = None
+    status: str
+
+
 class OverviewTaskCompletion(BaseModel):
     total: int = 0
     completed: int = 0
@@ -79,4 +86,5 @@ class OverviewResponse(BaseModel):
     estate_health_summary: OverviewEstateHealth
     recent_activity: List[OverviewActivity] = []
     available_blocks: List[OverviewBlockOption] = []
+    supervised_workers: List[OverviewWorkerSummary] = []
     period_comparison: Optional[OverviewPeriodComparison] = None
