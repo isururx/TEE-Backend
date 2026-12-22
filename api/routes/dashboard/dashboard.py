@@ -90,7 +90,6 @@ def get_admin_dashboard(
         "estate_managers": estate_managers,
         "supervisors": supervisors,
         "total_blocks": total_blocks,
-        "system_health": "99.9%",
         "recent_logs": recent_logs,
     }
 
