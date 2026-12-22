@@ -213,6 +213,14 @@ class OverviewAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(data["role_scope"], "supervised_blocks")
         self.assertEqual(data["total_blocks"], 1)
         self.assertEqual(data["total_active_workers"], 1)
+        self.assertEqual(
+            [worker["name"] for worker in data["supervised_workers"]],
+            ["Worker One"],
+        )
+        self.assertEqual(
+            [worker["block_id"] for worker in data["supervised_workers"]],
+            [1],
+        )
         self.assertEqual(data["disease_detections_this_period"], 2)
         self.assertIsNone(data["inventory_alerts"])
         self.assertEqual(data["total_harvest_kg"], 25.0)
