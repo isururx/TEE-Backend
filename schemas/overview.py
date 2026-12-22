@@ -29,6 +29,15 @@ class OverviewPeriodComparison(BaseModel):
     task_completion_rate: Optional[OverviewPeriodMetric] = None
 
 
+class OverviewInventoryAlertItem(BaseModel):
+    item_id: int
+    name: str
+    quantity: float
+    unit: str
+    minimum_threshold: float
+    severity: str
+
+
 class OverviewTaskCompletion(BaseModel):
     total: int = 0
     completed: int = 0
@@ -61,6 +70,9 @@ class OverviewResponse(BaseModel):
     total_active_workers: int = 0
     disease_detections_this_period: int = 0
     inventory_alerts: Optional[int] = None
+    inventory_out_of_stock_count: Optional[int] = None
+    inventory_low_stock_count: Optional[int] = None
+    inventory_alert_items: Optional[List[OverviewInventoryAlertItem]] = None
     total_blocks: int = 0
     total_harvest_kg: float = 0.0
     task_completion: OverviewTaskCompletion
