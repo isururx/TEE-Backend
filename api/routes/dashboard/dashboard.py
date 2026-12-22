@@ -219,7 +219,7 @@ def get_worker_dashboard_summary(
 def create_dashboard_supplier(
     data: SupplierCreate,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
     supplier = Supplier(
         name=data.name,
@@ -243,7 +243,7 @@ def create_dashboard_supplier(
 def delete_dashboard_supplier(
     supplier_id: int,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
     supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supplier:
