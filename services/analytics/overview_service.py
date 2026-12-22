@@ -1,4 +1,4 @@
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import func
@@ -25,7 +25,7 @@ def _resolve_period(
     start_date: Optional[date],
     end_date: Optional[date],
 ) -> tuple[date, date, datetime, datetime]:
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     resolved_end = end_date or today
     resolved_start = start_date or (resolved_end - timedelta(days=resolved_end.weekday()))
 
@@ -86,8 +86,27 @@ def get_overview_summary(
             role_scope = "estate"
 
     if scoped_block_ids is None:
+        block_rows = (
+            db.query(PlantationBlock.id, PlantationBlock.area)
+            .order_by(PlantationBlock.id.asc())
+            .all()
+        )
+        available_blocks = [
+            {"id": row.id, "label": f"Block {row.id}", "area": float(row.area or 0)}
+            for row in block_rows
+        ]
         total_blocks = db.query(func.count(PlantationBlock.id)).scalar() or 0
     else:
+        block_rows = (
+            db.query(PlantationBlock.id, PlantationBlock.area)
+            .filter(PlantationBlock.id.in_(scoped_block_ids))
+            .order_by(PlantationBlock.id.asc())
+            .all()
+        )
+        available_blocks = [
+            {"id": row.id, "label": f"Block {row.id}", "area": float(row.area or 0)}
+            for row in block_rows
+        ]
         total_blocks = len(scoped_block_ids)
 
     worker_query = (
@@ -268,6 +287,7 @@ def get_overview_summary(
         "disease_detections_this_period": int(detection_events),
         "inventory_alerts": inventory_alerts,
         "total_blocks": int(total_blocks),
+        "available_blocks": available_blocks,
         "total_harvest_kg": round(total_harvest_kg, 2),
         "task_completion": {
             "total": int(total_tasks),
