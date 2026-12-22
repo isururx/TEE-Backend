@@ -11,4 +11,4 @@ class User(Base):
     phone_num = Column(String)
     password = Column(String, nullable=False)
     role = Column(String, nullable=False)
-    is_active = Column(Boolean, default=True)
+    status = Column(Boolean, default=True)
