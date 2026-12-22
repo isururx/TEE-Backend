@@ -4,6 +4,12 @@ from typing import List, Optional
 from pydantic import BaseModel
 
 
+class OverviewBlockOption(BaseModel):
+    id: int
+    label: str
+    area: float
+
+
 class OverviewPeriod(BaseModel):
     start_date: date
     end_date: date
@@ -60,4 +66,5 @@ class OverviewResponse(BaseModel):
     task_completion: OverviewTaskCompletion
     estate_health_summary: OverviewEstateHealth
     recent_activity: List[OverviewActivity] = []
+    available_blocks: List[OverviewBlockOption] = []
     period_comparison: Optional[OverviewPeriodComparison] = None
