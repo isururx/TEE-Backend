@@ -108,7 +108,7 @@ def get_operations_dashboard(
             "name": w.name,
             "role": "Field Worker",
             "block": f"Block {w.assigned_block}" if w.assigned_block else "Unassigned",
-            "status": "Active",
+            "status": (w.user.status or "unknown").capitalize(),
         }
         for w in workers_rows
     ]
