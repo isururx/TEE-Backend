@@ -98,9 +98,9 @@ def get_admin_dashboard(
 @router.get("/operations")
 def get_operations_dashboard(
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
-    """Return live workers, suppliers, low-stock items, tasks, blocks, and attendance for Manager/Supervisor dashboards."""
+    """Return estate-wide operations data for Admin and management roles only."""
     workers_rows = db.query(Worker).order_by(Worker.id.asc()).all()
     workers = [
         {

@@ -10,6 +10,7 @@ from app.api.routes.attendance.attendance import router as attendance_router
 from app.api.routes.users.test_auth import router as test_auth_router
 from app.api.routes.dashboard.dashboard import router as dashboard_router
 from app.api.routes.analytics.disease_analytics import router as analytics_router
+from app.api.routes.analytics.overview import router as overview_analytics_router
 from app.api.routes.inventory.inventory import inventory_router, suppliers_router
 from app.api.routes.users.activity_logs import router as activity_logs_router
 
@@ -80,6 +81,12 @@ api_router.include_router(
     analytics_router,
     prefix="/analytics",
     tags=["Disease Analytics"]
+)
+
+api_router.include_router(
+    overview_analytics_router,
+    prefix="/analytics",
+    tags=["Analytics Overview"]
 )
 
 api_router.include_router(
