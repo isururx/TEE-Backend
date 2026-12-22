@@ -12,6 +12,7 @@ from app.db.models.supplier import Supplier
 from app.db.models.inventory_item import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.activity_log import ActivityLog
+from app.db.models.revoked_token import RevokedToken
 
 __all__ = [
     "User",
@@ -29,5 +30,6 @@ __all__ = [
     "InventoryItem",
     "InventoryMovement",
     "ActivityLog",
+    "RevokedToken",
 ]
 

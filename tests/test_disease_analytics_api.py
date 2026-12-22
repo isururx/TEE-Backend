@@ -43,19 +43,19 @@ class DiseaseAnalyticsApiTestCase(unittest.TestCase):
 
         self.admin = User(
             id=1, name="Admin", email="api-admin@tee.lk",
-            password="test", role="Admin", is_active=True,
+            password="test", role="Admin", status="active",
         )
         self.supervisor = User(
             id=2, name="Supervisor", email="api-supervisor@tee.lk",
-            password="test", role="Supervisor", is_active=True,
+            password="test", role="Supervisor", status="active",
         )
         self.other_supervisor = User(
             id=3, name="Other Supervisor", email="api-other@tee.lk",
-            password="test", role="Supervisor", is_active=True,
+            password="test", role="Supervisor", status="active",
         )
         self.worker = User(
             id=4, name="Worker", email="api-worker@tee.lk",
-            password="test", role="Worker", is_active=True,
+            password="test", role="Worker", status="active",
         )
         self.db.add_all([
             self.admin, self.supervisor, self.other_supervisor, self.worker,
@@ -292,7 +292,7 @@ class DiseaseAnalyticsApiTestCase(unittest.TestCase):
     def test_inactive_user_cannot_access_disease_analytics(self):
         inactive_manager = User(
             id=5, name="Inactive Manager", email="inactive-manager@tee.lk",
-            password="test", role="Manager", is_active=False,
+            password="test", role="Manager", status="deactivated",
         )
         self.db.add(inactive_manager)
         self.db.commit()

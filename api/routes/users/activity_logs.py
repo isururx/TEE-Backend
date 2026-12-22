@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.api.dependencies.auth import MANAGEMENT_ROLES, require_roles
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
 from app.db.models.user import User
@@ -38,7 +39,10 @@ def _initials(name: str) -> str:
 
 
 @router.get("")
-def get_activity_logs(db: Session = Depends(get_db)):
+def get_activity_logs(
+    db: Session = Depends(get_db),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
+):
     """Return activity logs and live summary statistics from the database."""
     total_activities = db.query(func.count(ActivityLog.id)).scalar() or 0
     today_start = datetime.combine(date.today(), time.min)
@@ -50,7 +54,7 @@ def get_activity_logs(db: Session = Depends(get_db)):
     )
     active_users = (
         db.query(func.count(User.id))
-        .filter(User.is_active == True)
+        .filter(User.status == "active")
         .scalar()
         or 0
     )
