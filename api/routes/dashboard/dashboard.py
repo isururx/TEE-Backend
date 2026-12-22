@@ -100,17 +100,22 @@ def get_operations_dashboard(
     _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
     """Return estate-wide operations data for Admin and management roles only."""
-    workers_rows = db.query(Worker).order_by(Worker.id.asc()).all()
+    workers_rows = (
+        db.query(Worker, User.status)
+        .join(User, User.id == Worker.id)
+        .order_by(Worker.id.asc())
+        .all()
+    )
     workers = [
         {
-            "id": f"W{w.id:03d}",
-            "raw_id": w.id,
-            "name": w.name,
+            "id": f"W{worker.id:03d}",
+            "raw_id": worker.id,
+            "name": worker.name,
             "role": "Field Worker",
-            "block": f"Block {w.assigned_block}" if w.assigned_block else "Unassigned",
-            "status": (w.user.status or "unknown").capitalize(),
+            "block": f"Block {worker.assigned_block}" if worker.assigned_block else "Unassigned",
+            "status": (user_status or "unknown").capitalize(),
         }
-        for w in workers_rows
+        for worker, user_status in workers_rows
     ]
 
     supervisors_rows = (
