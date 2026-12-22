@@ -203,22 +203,7 @@ def get_overview_summary(
         else 0.0
     )
 
-    previous_task_query = db.query(Task).filter(
-        Task.created_at >= previous_start_at,
-        Task.created_at < previous_end_exclusive,
-    )
-    previous_task_query = _scope_query(
-        previous_task_query, Task.plantation_block_id, scoped_block_ids
-    )
-    previous_total_tasks = previous_task_query.count()
-    previous_completed_tasks = previous_task_query.filter(
-        normalized_status.in_(["FINISHED", "COMPLETED"])
-    ).count()
-    previous_completion_rate = (
-        round((previous_completed_tasks / previous_total_tasks) * 100, 1)
-        if previous_total_tasks
-        else 0.0
-    )
+
 
     activities = []
     # General user activity has no block relationship, so it is shown only
@@ -322,12 +307,8 @@ def get_overview_summary(
                     total_harvest_kg, previous_harvest_kg
                 ),
             },
-            "task_completion_rate": {
-                "current": completion_rate,
-                "previous": previous_completion_rate,
-                "change_percentage_points": round(
-                    completion_rate - previous_completion_rate, 1
-                ),
-            },
+            # Task status is mutable and has no status-history table, so a
+            # reliable historical completion comparison cannot be calculated.
+            "task_completion_rate": None,
         },
     }
