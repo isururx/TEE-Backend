@@ -63,17 +63,20 @@ def get_overview_summary(
     period_start, period_end, start_at, end_exclusive = _resolve_period(start_date, end_date)
 
     if role == "supervisor":
-        supervised_block_ids = [
+        authorised_block_ids = [
             row[0]
             for row in db.query(PlantationBlock.id)
             .filter(PlantationBlock.supervisor_id == current_user.id)
             .order_by(PlantationBlock.id.asc())
             .all()
         ]
-        if block_id is not None and block_id not in supervised_block_ids:
+        if block_id is not None and block_id not in authorised_block_ids:
             raise PermissionError("You do not have permission to view this plantation block.")
-        scoped_block_ids = [block_id] if block_id is not None else supervised_block_ids
+        scoped_block_ids = [block_id] if block_id is not None else authorised_block_ids
         role_scope = "selected_supervised_block" if block_id is not None else "supervised_blocks"
+        block_options_query = db.query(PlantationBlock.id, PlantationBlock.area).filter(
+            PlantationBlock.id.in_(authorised_block_ids)
+        )
     else:
         if block_id is not None:
             exists = db.query(PlantationBlock.id).filter(PlantationBlock.id == block_id).first()
@@ -84,30 +87,16 @@ def get_overview_summary(
         else:
             scoped_block_ids = None
             role_scope = "estate"
+        block_options_query = db.query(PlantationBlock.id, PlantationBlock.area)
 
-    if scoped_block_ids is None:
-        block_rows = (
-            db.query(PlantationBlock.id, PlantationBlock.area)
-            .order_by(PlantationBlock.id.asc())
-            .all()
-        )
-        available_blocks = [
-            {"id": row.id, "label": f"Block {row.id}", "area": float(row.area or 0)}
-            for row in block_rows
-        ]
-        total_blocks = db.query(func.count(PlantationBlock.id)).scalar() or 0
-    else:
-        block_rows = (
-            db.query(PlantationBlock.id, PlantationBlock.area)
-            .filter(PlantationBlock.id.in_(scoped_block_ids))
-            .order_by(PlantationBlock.id.asc())
-            .all()
-        )
-        available_blocks = [
-            {"id": row.id, "label": f"Block {row.id}", "area": float(row.area or 0)}
-            for row in block_rows
-        ]
-        total_blocks = len(scoped_block_ids)
+    # Keep the complete authorised block list available after a filter is selected,
+    # so users can switch directly between blocks without first clearing the filter.
+    block_rows = block_options_query.order_by(PlantationBlock.id.asc()).all()
+    available_blocks = [
+        {"id": row.id, "label": f"Block {row.id}", "area": float(row.area or 0)}
+        for row in block_rows
+    ]
+    total_blocks = 1 if block_id is not None else len(available_blocks)
 
     worker_query = (
         db.query(func.count(Worker.id))
@@ -150,12 +139,31 @@ def get_overview_summary(
     # InventoryItem has estate-wide stock quantities but no block ownership.
     # Do not invent block-level stock alerts for supervisors or block-filtered views.
     inventory_alerts = None
+    inventory_out_of_stock_count = None
+    inventory_low_stock_count = None
+    inventory_alert_items = None
     if role != "supervisor" and block_id is None:
+        inventory_alert_items = (
+            db.query(InventoryItem)
+            .filter(InventoryItem.quantity <= InventoryItem.min_threshold)
+            .order_by(InventoryItem.quantity.asc(), InventoryItem.name.asc())
+            .limit(20)
+            .all()
+        )
         inventory_alerts = (
             db.query(func.count(InventoryItem.id))
             .filter(InventoryItem.quantity <= InventoryItem.min_threshold)
             .scalar()
             or 0
+        )
+        inventory_out_of_stock_count = (
+            db.query(func.count(InventoryItem.id))
+            .filter(InventoryItem.quantity <= 0)
+            .scalar()
+            or 0
+        )
+        inventory_low_stock_count = max(
+            0, int(inventory_alerts) - int(inventory_out_of_stock_count)
         )
 
     harvest_query = db.query(
@@ -271,6 +279,23 @@ def get_overview_summary(
         "total_active_workers": int(total_active_workers),
         "disease_detections_this_period": int(detection_events),
         "inventory_alerts": inventory_alerts,
+        "inventory_out_of_stock_count": inventory_out_of_stock_count,
+        "inventory_low_stock_count": inventory_low_stock_count,
+        "inventory_alert_items": (
+            [
+                {
+                    "item_id": item.id,
+                    "name": item.name,
+                    "quantity": float(item.quantity or 0),
+                    "unit": item.unit or "units",
+                    "minimum_threshold": float(item.min_threshold or 0),
+                    "severity": "critical" if (item.quantity or 0) <= 0 else "warning",
+                }
+                for item in inventory_alert_items
+            ]
+            if inventory_alert_items is not None
+            else None
+        ),
         "total_blocks": int(total_blocks),
         "available_blocks": available_blocks,
         "total_harvest_kg": round(total_harvest_kg, 2),
