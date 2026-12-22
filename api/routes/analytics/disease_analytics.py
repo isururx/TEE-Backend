@@ -30,7 +30,7 @@ def _authorize_analytics_access(
     block_id: Optional[int],
 ) -> None:
     """Allow estate-wide roles; supervisors may view only their own block."""
-    if not current_user.is_active:
+    if (getattr(current_user, "status", "active") or "").strip().lower() != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive users cannot access disease analytics.",

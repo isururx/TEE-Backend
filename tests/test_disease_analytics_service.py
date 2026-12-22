@@ -44,7 +44,7 @@ class DiseaseAnalyticsServiceTestCase(unittest.TestCase):
             email="analytics-test@tee.lk",
             password="test-password",
             role="Admin",
-            is_active=True,
+            status="active",
         )
         self.diseases = [
             Disease(id=1, name="Brown Blight"),
