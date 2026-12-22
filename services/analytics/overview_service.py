@@ -125,7 +125,10 @@ def get_overview_summary(
     harvest_query = _scope_query(harvest_query, HarvestRecord.block_id, scoped_block_ids)
     total_harvest_kg = float(harvest_query.scalar() or 0.0)
 
-    task_query = db.query(Task)
+    task_query = db.query(Task).filter(
+        Task.created_at >= start_at,
+        Task.created_at < end_exclusive,
+    )
     task_query = _scope_query(task_query, Task.plantation_block_id, scoped_block_ids)
     total_tasks = task_query.count()
     normalized_status = func.upper(func.trim(Task.status))
