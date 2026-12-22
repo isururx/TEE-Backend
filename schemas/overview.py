@@ -10,6 +10,19 @@ class OverviewPeriod(BaseModel):
     timezone: str = "UTC"
 
 
+class OverviewPeriodMetric(BaseModel):
+    current: float = 0.0
+    previous: float = 0.0
+    change_percent: Optional[float] = None
+    change_percentage_points: Optional[float] = None
+
+
+class OverviewPeriodComparison(BaseModel):
+    disease_detections: OverviewPeriodMetric
+    harvested_kg: OverviewPeriodMetric
+    task_completion_rate: OverviewPeriodMetric
+
+
 class OverviewTaskCompletion(BaseModel):
     total: int = 0
     completed: int = 0
@@ -47,3 +60,4 @@ class OverviewResponse(BaseModel):
     task_completion: OverviewTaskCompletion
     estate_health_summary: OverviewEstateHealth
     recent_activity: List[OverviewActivity] = []
+    period_comparison: Optional[OverviewPeriodComparison] = None
