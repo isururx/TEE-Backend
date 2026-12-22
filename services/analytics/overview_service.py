@@ -106,6 +106,25 @@ def get_overview_summary(
     worker_query = _scope_query(worker_query, Worker.assigned_block, scoped_block_ids)
     total_active_workers = worker_query.scalar() or 0
 
+    supervised_workers = []
+    if role == "supervisor":
+        worker_rows = (
+            db.query(Worker.id, Worker.name, Worker.assigned_block, User.status)
+            .join(User, User.id == Worker.id)
+            .filter(Worker.assigned_block.in_(scoped_block_ids))
+            .order_by(Worker.name.asc(), Worker.id.asc())
+            .all()
+        )
+        supervised_workers = [
+            {
+                "worker_id": int(row.id),
+                "name": row.name,
+                "block_id": row.assigned_block,
+                "status": row.status or "unknown",
+            }
+            for row in worker_rows
+        ]
+
     detection_query = (
         db.query(DiseaseDetection)
         .join(Disease, Disease.id == DiseaseDetection.disease_id)
@@ -298,6 +317,7 @@ def get_overview_summary(
         ),
         "total_blocks": int(total_blocks),
         "available_blocks": available_blocks,
+        "supervised_workers": supervised_workers,
         "total_harvest_kg": round(total_harvest_kg, 2),
         "task_completion": {
             "total": int(total_tasks),
