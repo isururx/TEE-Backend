@@ -112,7 +112,7 @@ async def login(
         )
 
     # 2. Check account status
-    if not user.is_active:
+    if not user.status:
         raise HTTPException(
             status_code=403,
             detail="User account is inactive"
