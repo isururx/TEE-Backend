@@ -170,8 +170,6 @@ def get_inventory_consumption_analytics(
     received_by_unit = defaultdict(float)
     item_totals = defaultdict(float)
     category_totals = defaultdict(float)
-    item_units = {}
-    category_units = defaultdict(set)
     movement_count = 0
 
     for row in rows:
@@ -181,8 +179,6 @@ def get_inventory_consumption_analytics(
             continue
         quantity = float(row.quantity)
         unit = (row.item_unit or "units").strip() or "units"
-        item_units[row.item_id] = unit
-        category_units[row.item_category or "General"].add(unit)
         if row.movement_type == "OUT":
             consumed_by_unit[unit] += quantity
             item_totals[(row.item_id, row.item_name or f"Item #{row.item_id}", row.item_category or "General", unit)] += quantity
@@ -270,6 +266,11 @@ def get_inventory_consumption_analytics(
             "Cost analytics are unavailable because the existing inventory item and "
             "movement records do not store reliable purchase prices or movement costs."
         ),
+        "data_quality_notes": [
+            "Only recorded stock movement history is included. Opening quantities stored directly on inventory items are not historical movement records.",
+            "Movement records do not snapshot the unit or supplier at the time of movement; reports use the inventory item current unit and currently linked supplier.",
+            "Consumption and received totals are separated by unit. Different units are never added together.",
+        ],
         "filters": {
             "category": category,
             "item_id": item_id,
