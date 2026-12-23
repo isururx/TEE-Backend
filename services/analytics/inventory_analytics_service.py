@@ -56,9 +56,12 @@ def _build_trends(daily_rows, start: date, end: date):
 
     def build(granularity: str):
         totals = defaultdict(float)
+        units_by_type = defaultdict(set)
         for (day_text, movement_type, unit), quantity in daily_totals.items():
             day = date.fromisoformat(day_text)
-            totals[(_period_key(day, granularity), movement_type, unit)] += quantity
+            period = _period_key(day, granularity)
+            totals[(period, movement_type, unit)] += quantity
+            units_by_type[movement_type].add(unit)
 
         if granularity == "daily":
             cursor = start
@@ -86,12 +89,11 @@ def _build_trends(daily_rows, start: date, end: date):
                 "period": key,
                 "movement_type": movement_type,
                 "unit": unit,
-                "quantity": round(quantity, 3),
+                "quantity": round(totals.get((key, movement_type, unit), 0.0), 3),
             }
-            for key in keys
             for movement_type in ("IN", "OUT")
-            for unit in sorted({unit for _, movement_type_key, unit in totals if movement_type_key == movement_type})
-            for quantity in [totals.get((key, movement_type, unit), 0.0)]
+            for unit in sorted(units_by_type[movement_type])
+            for key in keys
         ]
 
     return {
