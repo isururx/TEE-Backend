@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 from typing import Any, Optional
 import re
+from xml.sax.saxutils import escape as xml_escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -410,7 +411,7 @@ def _pdf_bytes(report_type: str, title: str, start: date, end: date, generated: 
     insights = _insights(report_type, payload)
     if insights:
         for insight in insights:
-            story.append(Paragraph("• " + str(insight), styles["BodyText"]))
+            story.append(Paragraph("• " + xml_escape(str(insight)), styles["BodyText"]))
     else:
         story.append(Paragraph("No additional summary insights are available.", styles["BodyText"]))
 
@@ -422,11 +423,11 @@ def _pdf_bytes(report_type: str, title: str, start: date, end: date, generated: 
         if not headers:
             continue
         story.extend([Spacer(1, 5 * mm), Paragraph(section_title, styles["Heading2"])])
-        table_data = [[Paragraph(f"<b>{header.replace('_', ' ').title()}</b>", styles["SmallCell"]) for header in headers]]
+        table_data = [[Paragraph(f"<b>{xml_escape(header.replace('_', ' ').title())}</b>", styles["SmallCell"]) for header in headers]]
         for row in flattened:
             table_data.append([
                 Paragraph(
-                    str(_safe_cell(row.get(header))) if row.get(header) is not None else "—",
+                    xml_escape(str(_safe_cell(row.get(header)))) if row.get(header) is not None else "—",
                     styles["SmallCell"],
                 )
                 for header in headers
