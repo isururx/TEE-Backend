@@ -95,12 +95,16 @@ def get_plantation_block_health(
 
     blocks = block_query.order_by(PlantationBlock.id.asc()).all()
 
-    unassigned_worker_count = (
-        db.query(func.count(Worker.id))
-        .filter(Worker.assigned_block.is_(None))
-        .scalar()
-        or 0
-    )
+    # Unassigned workers are an estate-wide figure; do not expose it to
+    # supervisors whose visibility is limited to their supervised blocks.
+    unassigned_worker_count = None
+    if role != "supervisor":
+        unassigned_worker_count = (
+            db.query(func.count(Worker.id))
+            .filter(Worker.assigned_block.is_(None))
+            .scalar()
+            or 0
+        )
 
     results = []
     for block in blocks:
@@ -234,7 +238,7 @@ def get_plantation_block_health(
             "Health status is an indicator derived from recorded AI detections, not a complete agronomic assessment.",
             "Only detections linked to a plantation block are included; unassigned detections are excluded.",
             "Worker coverage uses Worker assignments and active User account status.",
-            "Unassigned workers are counted at estate level and are not assigned to any block in this report.",
+            "Unassigned worker totals are shown only to estate-level roles; supervisor views do not expose estate-wide unassigned worker counts.",
             "Area units are not defined in the PlantationBlock model and are therefore not labelled as hectares.",
             "Geographic coordinates and boundary geometry are not stored for plantation blocks.",
         ],
