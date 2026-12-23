@@ -116,7 +116,7 @@ class ExportableReportsServiceTests(unittest.TestCase):
         self.assertIn("Yield by Block", workbook.sheetnames)
         overview = workbook["Overview"]
         self.assertEqual(overview["B2"].value, "Yield and Productivity Report")
-        self.assertEqual(overview["B8"].value, 120.5)
+        self.assertEqual(overview["B9"].value, 120.5)
         self.assertEqual(workbook["Yield by Block"]["A3"].value, 4)
         workbook.close()
 
