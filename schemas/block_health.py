@@ -59,7 +59,7 @@ class PlantationBlockHealthResponse(BaseModel):
     geographic_map_note: str
     low_worker_coverage_threshold: int = 2
     total_blocks: int = 0
-    total_unassigned_workers: int = 0
+    total_unassigned_workers: Optional[int] = None
     blocks: List[PlantationBlockHealthItem] = Field(default_factory=list)
     health_status_rules: List[str] = Field(default_factory=list)
     data_quality_notes: List[str] = Field(default_factory=list)
