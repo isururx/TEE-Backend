@@ -28,9 +28,16 @@ def _percent_change(current: float, previous: float):
     return round(((current - previous) / abs(previous)) * 100, 1)
 
 
+def _has_valid_quantity(record: HarvestRecord) -> bool:
+    quantity = record.quantity_kg
+    return quantity is not None and float(quantity) >= 0
+
+
 def _trend(rows, granularity: str, period_start: date, period_end: date):
     totals = defaultdict(float)
     for record in rows:
+        if not _has_valid_quantity(record):
+            continue
         record_date = record.date
         if granularity == "daily":
             key = record_date.isoformat()
@@ -122,14 +129,18 @@ def get_yield_productivity_report(
         return query.order_by(HarvestRecord.date.asc(), HarvestRecord.id.asc()).all()
 
     current_rows = harvest_rows(period_start, period_end)
+    invalid_quantity_records_count = sum(
+        1 for record in current_rows if not _has_valid_quantity(record)
+    )
+    valid_current_rows = [record for record in current_rows if _has_valid_quantity(record)]
     duration = (period_end - period_start).days + 1
     previous_end = period_start - timedelta(days=1)
     previous_start = previous_end - timedelta(days=duration - 1)
     previous_rows = harvest_rows(previous_start, previous_end)
 
     totals = defaultdict(float)
-    for record in current_rows:
-        totals[record.block_id] += float(record.quantity_kg or 0)
+    for record in valid_current_rows:
+        totals[record.block_id] += float(record.quantity_kg)
 
     block_results = [
         {
@@ -149,12 +160,15 @@ def get_yield_productivity_report(
     highest = max(producing, key=lambda item: item["harvested_quantity_kg"]) if producing else None
     lowest = min(producing, key=lambda item: item["harvested_quantity_kg"]) if producing else None
 
-    current_total = sum(float(row.quantity_kg or 0) for row in current_rows)
-    previous_total = sum(float(row.quantity_kg or 0) for row in previous_rows)
+    current_total = sum(float(row.quantity_kg) for row in valid_current_rows)
+    previous_total = sum(
+        float(row.quantity_kg) for row in previous_rows if _has_valid_quantity(row)
+    )
 
     return {
         "period": {"start_date": period_start, "end_date": period_end, "timezone": "UTC"},
         "total_harvested_quantity_kg": round(current_total, 2),
+        "invalid_quantity_records_count": invalid_quantity_records_count,
         "previous_period": {
             "current_quantity_kg": round(current_total, 2),
             "previous_quantity_kg": round(previous_total, 2),
@@ -164,9 +178,9 @@ def get_yield_productivity_report(
         "available_blocks": available_block_ids,
         "highest_producing_block": highest,
         "lowest_producing_block": lowest,
-        "daily_trend": _trend(current_rows, "daily", period_start, period_end),
-        "weekly_trend": _trend(current_rows, "weekly", period_start, period_end),
-        "monthly_trend": _trend(current_rows, "monthly", period_start, period_end),
+        "daily_trend": _trend(valid_current_rows, "daily", period_start, period_end),
+        "weekly_trend": _trend(valid_current_rows, "weekly", period_start, period_end),
+        "monthly_trend": _trend(valid_current_rows, "monthly", period_start, period_end),
         "worker_productivity_available": False,
         "worker_productivity_note": (
             "Worker-level harvest productivity is unavailable because harvest_records "
