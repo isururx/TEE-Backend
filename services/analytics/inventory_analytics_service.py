@@ -171,9 +171,15 @@ def get_inventory_consumption_analytics(
     item_totals = defaultdict(float)
     category_totals = defaultdict(float)
     movement_count = 0
+    stock_in_movement_count = 0
+    stock_out_movement_count = 0
 
     for row in rows:
         movement_count += 1
+        if row.movement_type == "IN":
+            stock_in_movement_count += 1
+        elif row.movement_type == "OUT":
+            stock_out_movement_count += 1
         if not _valid_quantity(row.quantity):
             invalid_quantity_count += 1
             continue
@@ -247,6 +253,8 @@ def get_inventory_consumption_analytics(
         },
         "overview": {
             "movement_count": movement_count,
+            "stock_in_movement_count": stock_in_movement_count,
+            "stock_out_movement_count": stock_out_movement_count,
             "invalid_quantity_records_count": invalid_quantity_count,
             "stock_consumed_by_unit": [
                 {"unit": unit, "quantity": round(quantity, 3)}
