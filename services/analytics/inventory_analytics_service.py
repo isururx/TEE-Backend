@@ -363,7 +363,7 @@ def get_inventory_consumption_analytics(
                 "purpose": row.purpose,
                 "block_id": row.block_id,
                 "recorded_by_name": row.recorded_by_name,
-                "timestamp": row.timestamp,
+                "timestamp": row.timestamp.replace(tzinfo=timezone.utc) if row.timestamp.tzinfo is None else row.timestamp.astimezone(timezone.utc),
             }
             for row in recent_rows
         ],
