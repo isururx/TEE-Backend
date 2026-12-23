@@ -176,5 +176,21 @@ class YieldAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
 
 
+    def test_invalid_harvest_quantities_are_excluded_and_counted(self):
+        self.db.add_all([
+            HarvestRecord(id=5, block_id=11, date=date(2026, 12, 4), quantity_kg=-5.0, status="VERIFIED"),
+            HarvestRecord(id=6, block_id=11, date=date(2026, 12, 4), quantity_kg=None, status="VERIFIED"),
+            HarvestRecord(id=7, block_id=11, date=date(2026, 12, 4), quantity_kg=float("inf"), status="VERIFIED"),
+        ])
+        self.db.commit()
+
+        response = self.client.get("/api/analytics/yield-productivity", params=self.params())
+        self.assertEqual(response.status_code, 200, msg=response.text)
+        data = response.json()
+        self.assertEqual(data["total_harvested_quantity_kg"], 65.0)
+        self.assertEqual(data["invalid_quantity_records_count"], 3)
+        self.assertEqual(data["block_yields"][0]["harvested_quantity_kg"], 25.0)
+
+
 if __name__ == "__main__":
     unittest.main()
