@@ -143,6 +143,29 @@ class ExportableReportsServiceTests(unittest.TestCase):
         self.assertEqual(reports._safe_cell("=1+1"), "'=1+1")
         self.assertEqual(reports._safe_cell("Normal item"), "Normal item")
 
+    @patch.object(reports, "_get_payload", return_value={
+        "detection_window_start": date(2026, 11, 24),
+        "detection_window_end": date(2026, 12, 23),
+        "blocks": [],
+    })
+    @patch.object(reports, "_pdf_bytes", return_value=b"%PDF-test")
+    def test_block_health_export_uses_actual_rolling_detection_window(
+        self, pdf_mock, payload_mock
+    ):
+        content, media_type, filename = reports.generate_analytics_export(
+            db=object(),
+            current_user=self.manager,
+            report_type="block_health",
+            export_format="pdf",
+            start_date=self.start,
+            end_date=self.end,
+        )
+        self.assertEqual(filename, "tee_block_health_report_2026-11-24_2026-12-23.pdf")
+        self.assertEqual(media_type, "application/pdf")
+        pdf_mock.assert_called_once()
+        self.assertEqual(pdf_mock.call_args.args[2], date(2026, 11, 24))
+        self.assertEqual(pdf_mock.call_args.args[3], date(2026, 12, 23))
+
 
 if __name__ == "__main__":
     unittest.main()
