@@ -144,6 +144,7 @@ def get_inventory_consumption_analytics(
         .outerjoin(User, User.id == InventoryMovement.recorded_by)
         .outerjoin(Supplier, Supplier.id == InventoryItem.supplier_id)
         .filter(
+            InventoryMovement.movement_type.in_(VALID_MOVEMENT_TYPES),
             InventoryMovement.timestamp >= datetime.combine(period_start, time.min),
             InventoryMovement.timestamp < datetime.combine(period_end + timedelta(days=1), time.min),
         )
