@@ -220,6 +220,7 @@ def get_inventory_consumption_analytics(
         .filter(
             InventoryMovement.timestamp >= datetime.combine(period_start, time.min),
             InventoryMovement.timestamp < datetime.combine(period_end + timedelta(days=1), time.min),
+            InventoryMovement.quantity > 0,
         )
     )
     if role == "supervisor":
