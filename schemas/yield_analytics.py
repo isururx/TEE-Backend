@@ -34,6 +34,7 @@ class YieldProductivityResponse(BaseModel):
     total_harvested_quantity_kg: float
     previous_period: YieldPeriodComparison
     block_yields: List[YieldBlockRow]
+    available_blocks: List[int] = []
     highest_producing_block: Optional[YieldBlockRow] = None
     lowest_producing_block: Optional[YieldBlockRow] = None
     daily_trend: List[YieldTrendPoint]
