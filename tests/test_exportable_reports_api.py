@@ -97,6 +97,30 @@ class ExportableReportsApiTests(unittest.TestCase):
         response = self.client.get("/api/analytics/export")
         self.assertEqual(response.status_code, 422)
 
+    def test_worker_role_is_forbidden(self):
+        self.current_user.role = "Worker"
+        response = self.client.get(
+            "/api/analytics/export",
+            params={"report_type": "overview", "export_format": "pdf"},
+        )
+        self.assertEqual(response.status_code, 403)
+
+    @patch(
+        "app.api.routes.analytics.exportable_reports.generate_analytics_export",
+        side_effect=LookupError("Plantation block not found."),
+    )
+    def test_unknown_resource_filter_returns_not_found(self, export_mock):
+        response = self.client.get(
+            "/api/analytics/export",
+            params={
+                "report_type": "yield",
+                "export_format": "pdf",
+                "block_id": 999,
+            },
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"], "Plantation block not found.")
+
 
 if __name__ == "__main__":
     unittest.main()
