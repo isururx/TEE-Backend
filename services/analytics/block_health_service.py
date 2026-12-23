@@ -58,6 +58,8 @@ def get_plantation_block_health(
     db: Session,
     current_user: User,
     block_id: Optional[int] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
 ) -> dict:
     role = normalize_role(current_user.role)
     if role not in MANAGEMENT_ROLES:
@@ -65,8 +67,14 @@ def get_plantation_block_health(
 
     today = datetime.now(timezone.utc).date()
     window_start = today - timedelta(days=HEALTH_LOOKBACK_DAYS - 1)
-    start_at = datetime.combine(window_start, datetime.min.time())
-    end_exclusive = datetime.combine(today + timedelta(days=1), datetime.min.time())
+    health_start_at = datetime.combine(window_start, datetime.min.time())
+    health_end_exclusive = datetime.combine(today + timedelta(days=1), datetime.min.time())
+    selected_start = start_date or window_start
+    selected_end = end_date or today
+    if selected_start > selected_end:
+        raise ValueError("start_date must be on or before end_date.")
+    selected_start_at = datetime.combine(selected_start, datetime.min.time())
+    selected_end_exclusive = datetime.combine(selected_end + timedelta(days=1), datetime.min.time())
 
     block_query = db.query(PlantationBlock)
     if role == "supervisor":
@@ -126,7 +134,7 @@ def get_plantation_block_health(
             if (row.status or "").strip().lower() == "active"
         )
 
-        detection_rows = (
+        detection_query = (
             db.query(
                 DiseaseDetection.id.label("detection_id"),
                 DiseaseDetection.timestamp.label("detected_at"),
@@ -134,16 +142,30 @@ def get_plantation_block_health(
                 Disease.name.label("disease_name"),
             )
             .join(Disease, Disease.id == DiseaseDetection.disease_id)
+            .filter(DiseaseDetection.block_id == block.id)
+        )
+        # Keep the established 30-day window for health classification.
+        health_detection_rows = (
+            detection_query
             .filter(
-                DiseaseDetection.block_id == block.id,
-                DiseaseDetection.timestamp >= start_at,
-                DiseaseDetection.timestamp < end_exclusive,
+                DiseaseDetection.timestamp >= health_start_at,
+                DiseaseDetection.timestamp < health_end_exclusive,
+            )
+            .order_by(DiseaseDetection.timestamp.desc(), DiseaseDetection.id.desc())
+            .all()
+        )
+        # The selected global range controls the historical detail list only.
+        selected_detection_rows = (
+            detection_query
+            .filter(
+                DiseaseDetection.timestamp >= selected_start_at,
+                DiseaseDetection.timestamp < selected_end_exclusive,
             )
             .order_by(DiseaseDetection.timestamp.desc(), DiseaseDetection.id.desc())
             .all()
         )
 
-        health_status, health_reason = _health_status(detection_rows)
+        health_status, health_reason = _health_status(health_detection_rows)
         recent_detections = [
             {
                 "detection_id": int(row.detection_id),
@@ -152,7 +174,7 @@ def get_plantation_block_health(
                 "confidence_score": float(row.confidence_score or 0.0),
                 "is_healthy": (row.disease_name or "").strip().lower() == HEALTHY_DISEASE_LABEL,
             }
-            for row in detection_rows[:10]
+            for row in selected_detection_rows[:10]
         ]
 
         harvest_rows = (
@@ -178,8 +200,18 @@ def get_plantation_block_health(
             "supervisor_name": supervisor.name if supervisor else "Unassigned",
             "health_status": health_status,
             "health_status_reason": health_reason,
-            "recent_detection_count": len(detection_rows),
-            "latest_detection": recent_detections[0] if recent_detections else None,
+            "recent_detection_count": len(health_detection_rows),
+            "selected_detection_count": len(selected_detection_rows),
+            "latest_detection": (
+                {
+                    "detection_id": int(health_detection_rows[0].detection_id),
+                    "disease_name": health_detection_rows[0].disease_name,
+                    "detected_at": health_detection_rows[0].detected_at,
+                    "confidence_score": float(health_detection_rows[0].confidence_score or 0.0),
+                    "is_healthy": (health_detection_rows[0].disease_name or "").strip().lower() == HEALTHY_DISEASE_LABEL,
+                }
+                if health_detection_rows else None
+            ),
             "recent_detections": recent_detections,
             "worker_coverage": {
                 "total_assigned_workers": total_workers,
@@ -216,6 +248,8 @@ def get_plantation_block_health(
         "lookback_days": HEALTH_LOOKBACK_DAYS,
         "detection_window_start": window_start,
         "detection_window_end": today,
+        "selected_date_start": selected_start,
+        "selected_date_end": selected_end,
         "map_type": "non_geographic_block_overview",
         "geographic_map_available": False,
         "geographic_map_note": (
