@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,6 +21,8 @@ router = APIRouter()
 )
 def get_block_health(
     block_id: Optional[int] = Query(None, gt=0),
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
 ):
@@ -28,7 +31,11 @@ def get_block_health(
             db=db,
             current_user=current_user,
             block_id=block_id,
+            start_date=start_date,
+            end_date=end_date,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     except PermissionError as exc:
