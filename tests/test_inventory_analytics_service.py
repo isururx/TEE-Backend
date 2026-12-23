@@ -116,13 +116,8 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
 
     def test_supervisor_with_no_blocks_sees_no_movements(self):
         data = get_inventory_consumption_analytics(self.db, self.other_supervisor, **self.params())
-        self.assertEqual(data["overview"]["movement_count"], 1)
-        self.assertEqual(data["consumption_by_item"], [
-            {
-                "item_id": 102, "item_name": "Spray", "category": "Pesticides",
-                "quantity_consumed": 2.0, "unit": "litres",
-            }
-        ])
+        self.assertEqual(data["overview"]["movement_count"], 0)
+        self.assertEqual(data["consumption_by_item"], [])
 
     def test_item_category_movement_and_supplier_filters(self):
         data = get_inventory_consumption_analytics(
