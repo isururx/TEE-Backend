@@ -93,6 +93,10 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
     def test_manager_gets_real_consumption_received_and_category_totals(self):
         data = get_inventory_consumption_analytics(self.db, self.manager, **self.params())
         self.assertEqual(data["overview"]["movement_count"], 3)
+        self.assertEqual(data["overview"]["stock_in_movement_count"], 1)
+        self.assertEqual(data["overview"]["stock_out_movement_count"], 2)
+        self.assertEqual(len(data["recent_movements"]), 3)
+        self.assertEqual(data["recent_movements"][-1]["recorded_by_name"], "Manager")
         self.assertEqual(data["overview"]["stock_consumed_by_unit"], [
             {"unit": "kg", "quantity": 5.0},
             {"unit": "litres", "quantity": 2.0},
@@ -126,6 +130,7 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         )
         self.assertEqual(data["overview"]["movement_count"], 1)
         self.assertEqual(data["consumption_by_item"][0]["quantity_consumed"], 5.0)
+        self.assertEqual(data["trends"]["daily"][0]["movement_type"], "OUT")
 
     def test_date_range_excludes_movements_outside_period(self):
         data = get_inventory_consumption_analytics(
@@ -140,6 +145,23 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
                 self.db, self.manager,
                 start_date=date(2026, 12, 31), end_date=date(2026, 12, 1),
             )
+
+    def test_stock_in_filter_returns_received_quantities_and_trend(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager, **self.params(), movement_type="IN",
+        )
+        self.assertEqual(data["overview"]["stock_received_by_unit"], [
+            {"unit": "kg", "quantity": 20.0},
+        ])
+        self.assertEqual(data["consumption_by_item"], [])
+        self.assertTrue(all(row["movement_type"] == "IN" for row in data["trends"]["daily"]))
+
+    def test_supplier_filter_uses_current_item_supplier_link(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager, **self.params(), supplier_id=20,
+        )
+        self.assertEqual(data["overview"]["movement_count"], 2)
+        self.assertTrue(all(row["item_id"] == 101 for row in data["consumption_by_item"]))
 
     def test_worker_cannot_access_inventory_analytics(self):
         with self.assertRaises(PermissionError):
