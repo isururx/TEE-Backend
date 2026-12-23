@@ -199,15 +199,15 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
             {"supplier_id": 20, "supplier_name": "Green Supplies"},
         ])
 
-    def test_recent_movements_are_limited_and_newest_first_in_payload(self):
+    def test_recent_movements_are_limited_and_ordered_newest_first(self):
         data = get_inventory_consumption_analytics(
             self.db, self.manager, **self.params(),
         )
         self.assertEqual(
             [row["movement_id"] for row in data["recent_movements"]],
-            [1, 2, 3],
+            [3, 2, 1],
         )
-        self.assertEqual(data["recent_movements"][0]["recorded_by_name"], "Supervisor")
+        self.assertEqual(data["recent_movements"][0]["recorded_by_name"], "Other Supervisor")
 
     def test_worker_cannot_access_inventory_analytics(self):
         with self.assertRaises(PermissionError):
