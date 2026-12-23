@@ -3,7 +3,6 @@ from datetime import date, datetime, time, timedelta, timezone
 import math
 from typing import Optional
 
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import normalize_role
@@ -218,13 +217,12 @@ def get_inventory_consumption_analytics(
             func.date(InventoryMovement.timestamp).label("movement_date"),
             InventoryMovement.movement_type,
             InventoryItem.unit,
-            func.sum(InventoryMovement.quantity).label("quantity"),
+            InventoryMovement.quantity,
         )
         .join(InventoryItem, InventoryItem.id == InventoryMovement.item_id)
         .filter(
             InventoryMovement.timestamp >= datetime.combine(period_start, time.min),
             InventoryMovement.timestamp < datetime.combine(period_end + timedelta(days=1), time.min),
-            InventoryMovement.quantity > 0,
         )
     )
     if role == "supervisor":
@@ -241,11 +239,7 @@ def get_inventory_consumption_analytics(
     if supplier_id is not None:
         daily_query = daily_query.filter(InventoryItem.supplier_id == supplier_id)
 
-    daily_rows = daily_query.group_by(
-        func.date(InventoryMovement.timestamp),
-        InventoryMovement.movement_type,
-        InventoryItem.unit,
-    ).all()
+    daily_rows = daily_query.order_by(InventoryMovement.timestamp.asc(), InventoryMovement.id.asc()).all()
 
     return {
         "period": {
