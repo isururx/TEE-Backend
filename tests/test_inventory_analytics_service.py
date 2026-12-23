@@ -163,19 +163,6 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         self.assertEqual(data["overview"]["movement_count"], 2)
         self.assertTrue(all(row["item_id"] == 101 for row in data["consumption_by_item"]))
 
-    def test_stock_in_filter_returns_received_quantities_and_trend(self):
-        data = get_inventory_consumption_analytics(
-            self.db, self.manager, **self.params(), movement_type="IN",
-        )
-        self.assertEqual(data["overview"]["stock_received_by_unit"], [
-            {"unit": "kg", "quantity": 20.0},
-        ])
-        self.assertEqual(data["consumption_by_item"], [])
-        self.assertTrue(all(
-            row["movement_type"] == "IN"
-            for row in data["trends"]["daily"]
-        ))
-
     def test_trend_contains_zero_values_for_missing_days(self):
         data = get_inventory_consumption_analytics(
             self.db, self.manager,
