@@ -127,6 +127,29 @@ class YieldAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(data["filters"]["role_scope"], "selected_block")
         self.assertEqual(data["available_blocks"], [11, 12])
 
+
+    def test_empty_harvest_period_returns_zero_trends_without_division_error(self):
+        self.db.query(HarvestRecord).delete()
+        self.db.commit()
+        response = self.client.get("/api/analytics/yield-productivity", params=self.params())
+        self.assertEqual(response.status_code, 200, msg=response.text)
+        data = response.json()
+        self.assertEqual(data["total_harvested_quantity_kg"], 0.0)
+        self.assertIsNone(data["previous_period"]["change_percent"])
+        self.assertEqual(len(data["daily_trend"]), 31)
+        self.assertTrue(all(point["harvested_quantity_kg"] == 0 for point in data["daily_trend"]))
+        self.assertEqual(len(data["block_yields"]), 2)
+        self.assertTrue(all(block["harvested_quantity_kg"] == 0 for block in data["block_yields"]))
+        self.assertIsNone(data["highest_producing_block"])
+        self.assertIsNone(data["lowest_producing_block"])
+
+    def test_unknown_block_filter_returns_not_found(self):
+        response = self.client.get(
+            "/api/analytics/yield-productivity",
+            params={**self.params(), "block_id": 999},
+        )
+        self.assertEqual(response.status_code, 404)
+
     def test_worker_cannot_access_yield_analytics(self):
         self.current_user = self.worker
         response = self.client.get("/api/analytics/yield-productivity", params=self.params())
