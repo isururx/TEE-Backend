@@ -1,6 +1,9 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
+from io import BytesIO
 from unittest.mock import patch
+
+from openpyxl import load_workbook
 
 from app.services.analytics import exportable_reports_service as reports
 
@@ -91,6 +94,54 @@ class ExportableReportsServiceTests(unittest.TestCase):
             "worker_name": "Test Worker",
             "tasks": 3,
         })
+
+    def test_excel_builder_creates_readable_workbook_with_metadata_and_kpis(self):
+        generated = datetime(2026, 12, 23, 10, 30, tzinfo=timezone.utc)
+        content = reports._excel_bytes(
+            "yield",
+            "Yield and Productivity Report",
+            self.start,
+            self.end,
+            generated,
+            {
+                "total_harvested_quantity_kg": 120.5,
+                "invalid_quantity_records_count": 1,
+                "block_yields": [
+                    {"block_id": 4, "harvested_quantity_kg": 120.5}
+                ],
+            },
+        )
+        workbook = load_workbook(BytesIO(content), read_only=True)
+        self.assertIn("Overview", workbook.sheetnames)
+        self.assertIn("Yield by Block", workbook.sheetnames)
+        overview = workbook["Overview"]
+        self.assertEqual(overview["B2"].value, "Yield and Productivity Report")
+        self.assertEqual(overview["B8"].value, 120.5)
+        self.assertEqual(workbook["Yield by Block"]["A3"].value, 4)
+        workbook.close()
+
+    def test_pdf_builder_returns_pdf_document(self):
+        generated = datetime(2026, 12, 23, 10, 30, tzinfo=timezone.utc)
+        content = reports._pdf_bytes(
+            "yield",
+            "Yield and Productivity Report",
+            self.start,
+            self.end,
+            generated,
+            {
+                "total_harvested_quantity_kg": 120.5,
+                "invalid_quantity_records_count": 0,
+                "block_yields": [
+                    {"block_id": 4, "block_name": "Block <Four>", "harvested_quantity_kg": 120.5}
+                ],
+            },
+        )
+        self.assertTrue(content.startswith(b"%PDF-"))
+        self.assertGreater(len(content), 500)
+
+    def test_excel_text_formula_prefix_is_neutralized(self):
+        self.assertEqual(reports._safe_cell("=1+1"), "'=1+1")
+        self.assertEqual(reports._safe_cell("Normal item"), "Normal item")
 
 
 if __name__ == "__main__":
