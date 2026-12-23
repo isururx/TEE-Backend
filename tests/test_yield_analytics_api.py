@@ -192,5 +192,36 @@ class YieldAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(data["block_yields"][0]["harvested_quantity_kg"], 25.0)
 
 
+    def test_date_boundaries_and_weekly_monthly_trends_across_year(self):
+        self.db.add_all([
+            HarvestRecord(id=8, block_id=11, date=date(2026, 12, 28), quantity_kg=5.0, status="VERIFIED"),
+            HarvestRecord(id=9, block_id=11, date=date(2027, 1, 1), quantity_kg=7.0, status="VERIFIED"),
+            HarvestRecord(id=10, block_id=12, date=date(2027, 1, 4), quantity_kg=11.0, status="VERIFIED"),
+        ])
+        self.db.commit()
+
+        response = self.client.get(
+            "/api/analytics/yield-productivity",
+            params={"start_date": "2026-12-28", "end_date": "2027-01-03"},
+        )
+        self.assertEqual(response.status_code, 200, msg=response.text)
+        data = response.json()
+        self.assertEqual(data["total_harvested_quantity_kg"], 12.0)
+        self.assertEqual(data["daily_trend"][0]["period"], "2026-12-28")
+        self.assertEqual(data["daily_trend"][-1]["period"], "2027-01-03")
+        self.assertEqual(
+            [point["period"] for point in data["weekly_trend"]],
+            ["2026-12-28"],
+        )
+        self.assertEqual(
+            [point["period"] for point in data["monthly_trend"]],
+            ["2026-12", "2027-01"],
+        )
+        self.assertEqual(
+            [point["harvested_quantity_kg"] for point in data["monthly_trend"]],
+            [5.0, 7.0],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
