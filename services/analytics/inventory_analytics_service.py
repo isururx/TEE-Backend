@@ -267,10 +267,10 @@ def get_inventory_consumption_analytics(
     option_category_rows = filter_options_query.with_entities(
         InventoryItem.category
     ).distinct().all()
-    option_supplier_rows = filter_options_query.join(
-        Supplier, Supplier.id == InventoryItem.supplier_id
-    ).with_entities(
+    option_supplier_rows = filter_options_query.with_entities(
         InventoryItem.supplier_id, Supplier.name
+    ).filter(
+        InventoryItem.supplier_id.is_not(None)
     ).distinct().order_by(Supplier.name.asc()).all()
 
     recent_rows = query.order_by(
