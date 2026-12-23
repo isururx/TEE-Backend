@@ -96,7 +96,7 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         self.assertEqual(data["overview"]["stock_in_movement_count"], 1)
         self.assertEqual(data["overview"]["stock_out_movement_count"], 2)
         self.assertEqual(len(data["recent_movements"]), 3)
-        self.assertEqual(data["recent_movements"][-1]["recorded_by_name"], "Manager")
+        self.assertEqual(data["recent_movements"][0]["recorded_by_name"], "Other Supervisor")
         self.assertEqual(data["overview"]["stock_consumed_by_unit"], [
             {"unit": "kg", "quantity": 5.0},
             {"unit": "litres", "quantity": 2.0},
