@@ -58,4 +58,5 @@ class InventoryConsumptionAnalyticsResponse(BaseModel):
     trends: InventoryAnalyticsTrends
     cost_analytics_available: bool
     cost_analytics_note: str
+    data_quality_notes: List[str] = Field(default_factory=list)
     filters: dict
