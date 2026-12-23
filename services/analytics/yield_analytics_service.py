@@ -136,8 +136,12 @@ def get_yield_productivity_report(
             "block_id": block.id,
             "harvested_quantity_kg": round(totals.get(block.id, 0.0), 2),
             "block_area": float(block.area) if block.area is not None else None,
-            "area_unit": None,
-            "yield_per_hectare": None,
+            "area_unit": "ha" if block.area is not None else None,
+            "yield_per_hectare": (
+                round(totals.get(block.id, 0.0) / float(block.area), 2)
+                if block.area is not None and float(block.area) > 0
+                else None
+            ),
         }
         for block in blocks
     ]
