@@ -1,5 +1,6 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+import math
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -30,7 +31,13 @@ def _percent_change(current: float, previous: float):
 
 def _has_valid_quantity(record: HarvestRecord) -> bool:
     quantity = record.quantity_kg
-    return quantity is not None and float(quantity) >= 0
+    if quantity is None:
+        return False
+    try:
+        numeric_quantity = float(quantity)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(numeric_quantity) and numeric_quantity >= 0
 
 
 def _trend(rows, granularity: str, period_start: date, period_end: date):
@@ -147,12 +154,8 @@ def get_yield_productivity_report(
             "block_id": block.id,
             "harvested_quantity_kg": round(totals.get(block.id, 0.0), 2),
             "block_area": float(block.area) if block.area is not None else None,
-            "area_unit": "ha" if block.area is not None else None,
-            "yield_per_hectare": (
-                round(totals.get(block.id, 0.0) / float(block.area), 2)
-                if block.area is not None and float(block.area) > 0
-                else None
-            ),
+            "area_unit": None,
+            "yield_per_hectare": None,
         }
         for block in blocks
     ]
