@@ -75,7 +75,9 @@ def _get_payload(
         )
     if report_type == "block_health":
         # The existing block-health analytics is intentionally a rolling 30-day view.
-        return get_plantation_block_health(db, current_user, block_id)
+        return get_plantation_block_health(
+            db, current_user, block_id, start_date, end_date
+        )
     raise ValueError("Unsupported report type.")
 
 
