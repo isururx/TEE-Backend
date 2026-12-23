@@ -32,6 +32,7 @@ class YieldPeriodComparison(BaseModel):
 class YieldProductivityResponse(BaseModel):
     period: YieldPeriod
     total_harvested_quantity_kg: float
+    invalid_quantity_records_count: int = 0
     previous_period: YieldPeriodComparison
     block_yields: List[YieldBlockRow]
     available_blocks: List[int] = Field(default_factory=list)
