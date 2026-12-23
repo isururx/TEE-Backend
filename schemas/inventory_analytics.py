@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import List, Optional
 
 from pydantic import BaseModel, Field
@@ -46,6 +46,19 @@ class InventoryAnalyticsOverview(BaseModel):
     most_consumed_items: List[InventoryItemConsumption] = Field(default_factory=list)
 
 
+class InventoryMovementRecord(BaseModel):
+    movement_id: int
+    item_id: int
+    item_name: str
+    movement_type: str
+    quantity: float
+    unit: str
+    purpose: Optional[str] = None
+    block_id: Optional[int] = None
+    recorded_by_name: Optional[str] = None
+    timestamp: datetime
+
+
 class InventoryAnalyticsTrends(BaseModel):
     daily: List[InventoryTrendPoint] = Field(default_factory=list)
     weekly: List[InventoryTrendPoint] = Field(default_factory=list)
@@ -57,6 +70,7 @@ class InventoryConsumptionAnalyticsResponse(BaseModel):
     overview: InventoryAnalyticsOverview
     consumption_by_item: List[InventoryItemConsumption]
     consumption_by_category: List[InventoryCategoryConsumption]
+    recent_movements: List[InventoryMovementRecord] = Field(default_factory=list)
     trends: InventoryAnalyticsTrends
     cost_analytics_available: bool
     cost_analytics_note: str
