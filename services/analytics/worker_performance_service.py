@@ -80,6 +80,19 @@ def get_worker_performance_analytics(
     ).order_by(PlantationBlock.id.asc()).all()
     supervised_block_ids = [block.id for block in supervised_blocks]
 
+    # Keep filter-option lists based on the user's full authorized scope.
+    # The selected filters below affect report data, not the options needed
+    # to switch to another worker, block, or supervisor.
+    scope_block_query = db.query(PlantationBlock)
+    if role == "supervisor":
+        scope_block_query = (
+            scope_block_query.filter(PlantationBlock.id.in_(supervised_block_ids))
+            if supervised_block_ids
+            else scope_block_query.filter(PlantationBlock.id == -1)
+        )
+    scope_blocks = scope_block_query.order_by(PlantationBlock.id.asc()).all()
+    scope_block_ids = [block.id for block in scope_blocks]
+
     block_query = db.query(PlantationBlock)
     if role == "supervisor":
         block_query = block_query.filter(PlantationBlock.id.in_(supervised_block_ids)) if supervised_block_ids else block_query.filter(PlantationBlock.id == -1)
@@ -246,11 +259,11 @@ def get_worker_performance_analytics(
 
     available_workers_query = db.query(Worker)
     if role == "supervisor":
-        available_workers_query = available_workers_query.filter(Worker.assigned_block.in_(supervised_block_ids)) if supervised_block_ids else available_workers_query.filter(Worker.id == -1)
-    if block_id is not None:
-        available_workers_query = available_workers_query.filter(Worker.assigned_block == block_id)
-    if supervisor_id is not None or role == "supervisor":
-        available_workers_query = available_workers_query.filter(Worker.assigned_block.in_(authorized_block_ids)) if authorized_block_ids else available_workers_query.filter(Worker.id == -1)
+        available_workers_query = (
+            available_workers_query.filter(Worker.assigned_block.in_(scope_block_ids))
+            if scope_block_ids
+            else available_workers_query.filter(Worker.id == -1)
+        )
     available_workers = available_workers_query.order_by(Worker.name.asc()).all()
 
     supervisors_query = db.query(User).join(
@@ -258,8 +271,6 @@ def get_worker_performance_analytics(
     )
     if role == "supervisor":
         supervisors_query = supervisors_query.filter(User.id == current_user.id)
-    if block_id is not None:
-        supervisors_query = supervisors_query.filter(PlantationBlock.id == block_id)
     supervisors = supervisors_query.distinct().order_by(User.name.asc()).all()
 
     worker_list = sorted(worker_rows.values(), key=lambda row: (
@@ -298,7 +309,7 @@ def get_worker_performance_analytics(
         ],
         "available_blocks": [
             {"block_id": block.id, "supervisor_id": block.supervisor_id}
-            for block in authorized_blocks
+            for block in scope_blocks
         ],
         "available_supervisors": [
             {"supervisor_id": supervisor.id, "supervisor_name": supervisor.name}
