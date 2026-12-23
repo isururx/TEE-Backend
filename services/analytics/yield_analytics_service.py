@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -14,7 +14,7 @@ YIELD_ANALYTICS_ROLES = {"admin", "manager", "estate manager", "supervisor"}
 
 
 def _resolve_period(start_date: Optional[date], end_date: Optional[date]):
-    today = date.today()
+    today = datetime.now(timezone.utc).date()
     resolved_end = end_date or today
     resolved_start = start_date or (resolved_end - timedelta(days=29))
     if resolved_start > resolved_end:
@@ -28,7 +28,7 @@ def _percent_change(current: float, previous: float):
     return round(((current - previous) / abs(previous)) * 100, 1)
 
 
-def _trend(rows, granularity: str):
+def _trend(rows, granularity: str, period_start: date, period_end: date):
     totals = defaultdict(float)
     for record in rows:
         record_date = record.date
@@ -39,9 +39,31 @@ def _trend(rows, granularity: str):
         else:
             key = record_date.strftime("%Y-%m")
         totals[key] += float(record.quantity_kg or 0)
+
+    keys = []
+    if granularity == "daily":
+        cursor = period_start
+        while cursor <= period_end:
+            keys.append(cursor.isoformat())
+            cursor += timedelta(days=1)
+    elif granularity == "weekly":
+        cursor = period_start - timedelta(days=period_start.weekday())
+        last = period_end - timedelta(days=period_end.weekday())
+        while cursor <= last:
+            keys.append(cursor.isoformat())
+            cursor += timedelta(days=7)
+    else:
+        year, month = period_start.year, period_start.month
+        while (year, month) <= (period_end.year, period_end.month):
+            keys.append(f"{year:04d}-{month:02d}")
+            if month == 12:
+                year, month = year + 1, 1
+            else:
+                month += 1
+
     return [
-        {"period": key, "harvested_quantity_kg": round(totals[key], 2)}
-        for key in sorted(totals)
+        {"period": key, "harvested_quantity_kg": round(totals.get(key, 0.0), 2)}
+        for key in keys
     ]
 
 
@@ -138,9 +160,9 @@ def get_yield_productivity_report(
         "available_blocks": available_block_ids,
         "highest_producing_block": highest,
         "lowest_producing_block": lowest,
-        "daily_trend": _trend(current_rows, "daily"),
-        "weekly_trend": _trend(current_rows, "weekly"),
-        "monthly_trend": _trend(current_rows, "monthly"),
+        "daily_trend": _trend(current_rows, "daily", period_start, period_end),
+        "weekly_trend": _trend(current_rows, "weekly", period_start, period_end),
+        "monthly_trend": _trend(current_rows, "monthly", period_start, period_end),
         "worker_productivity_available": False,
         "worker_productivity_note": (
             "Worker-level harvest productivity is unavailable because harvest_records "
