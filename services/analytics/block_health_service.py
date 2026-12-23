@@ -224,7 +224,11 @@ def get_plantation_block_health(
         ),
         "low_worker_coverage_threshold": LOW_WORKER_COVERAGE_THRESHOLD,
         "total_blocks": len(results),
-        "total_unassigned_workers": int(unassigned_worker_count),
+        "total_unassigned_workers": (
+            int(unassigned_worker_count)
+            if unassigned_worker_count is not None
+            else None
+        ),
         "blocks": results,
         "health_status_rules": [
             "Insufficient Data: no block-linked disease detections in the last 30 days.",
