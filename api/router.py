@@ -15,6 +15,7 @@ from app.api.routes.analytics.yield_analytics import router as yield_analytics_r
 from app.api.routes.analytics.inventory_analytics import router as inventory_analytics_router
 from app.api.routes.analytics.worker_performance import router as worker_performance_router
 from app.api.routes.analytics.block_health import router as block_health_router
+from app.api.routes.analytics.exportable_reports import router as exportable_reports_router
 from app.api.routes.inventory.inventory import inventory_router, suppliers_router
 from app.api.routes.users.activity_logs import router as activity_logs_router
 
@@ -115,6 +116,12 @@ api_router.include_router(
     block_health_router,
     prefix="/analytics",
     tags=["Plantation Block Health"]
+)
+
+api_router.include_router(
+    exportable_reports_router,
+    prefix="/analytics",
+    tags=["Exportable Analytics Reports"]
 )
 
 api_router.include_router(
