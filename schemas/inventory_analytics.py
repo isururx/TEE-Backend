@@ -38,6 +38,8 @@ class InventoryTrendPoint(BaseModel):
 
 class InventoryAnalyticsOverview(BaseModel):
     movement_count: int
+    stock_in_movement_count: int = 0
+    stock_out_movement_count: int = 0
     invalid_quantity_records_count: int = 0
     stock_consumed_by_unit: List[InventoryUnitQuantity] = Field(default_factory=list)
     stock_received_by_unit: List[InventoryUnitQuantity] = Field(default_factory=list)
