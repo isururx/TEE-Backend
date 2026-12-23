@@ -127,6 +127,12 @@ def get_worker_performance_analytics(
             Task.created_at < end_dt_exclusive,
         )
     )
+    # Keep task rows inside the selected management scope as well as the
+    # worker scope. A worker may be assigned a task in a different block.
+    if role == "supervisor" or supervisor_id is not None:
+        assignment_query = assignment_query.filter(
+            Task.plantation_block_id.in_(authorized_block_ids)
+        ) if authorized_block_ids else assignment_query.filter(Task.id == -1)
     if block_id is not None:
         assignment_query = assignment_query.filter(Task.plantation_block_id == block_id)
     assignment_rows = assignment_query.order_by(Task.created_at.asc(), Task.id.asc()).all()
