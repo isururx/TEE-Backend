@@ -159,9 +159,15 @@ def get_yield_productivity_report(
         }
         for block in blocks
     ]
-    producing = [item for item in block_results if item["harvested_quantity_kg"] > 0]
-    highest = max(producing, key=lambda item: item["harvested_quantity_kg"]) if producing else None
-    lowest = min(producing, key=lambda item: item["harvested_quantity_kg"]) if producing else None
+    has_recorded_harvest = any(item["harvested_quantity_kg"] > 0 for item in block_results)
+    highest = (
+        max(block_results, key=lambda item: item["harvested_quantity_kg"])
+        if has_recorded_harvest else None
+    )
+    lowest = (
+        min(block_results, key=lambda item: item["harvested_quantity_kg"])
+        if has_recorded_harvest else None
+    )
 
     current_total = sum(float(row.quantity_kg) for row in valid_current_rows)
     previous_total = sum(
