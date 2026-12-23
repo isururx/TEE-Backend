@@ -1,7 +1,7 @@
 from datetime import date
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class YieldPeriod(BaseModel):
@@ -34,7 +34,7 @@ class YieldProductivityResponse(BaseModel):
     total_harvested_quantity_kg: float
     previous_period: YieldPeriodComparison
     block_yields: List[YieldBlockRow]
-    available_blocks: List[int] = []
+    available_blocks: List[int] = Field(default_factory=list)
     highest_producing_block: Optional[YieldBlockRow] = None
     lowest_producing_block: Optional[YieldBlockRow] = None
     daily_trend: List[YieldTrendPoint]
