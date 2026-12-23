@@ -131,6 +131,16 @@ class YieldAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(data["available_blocks"], [11, 12])
 
 
+    def test_lowest_producing_block_includes_blocks_with_zero_harvest(self):
+        self.db.query(HarvestRecord).filter(HarvestRecord.block_id == 12).delete()
+        self.db.commit()
+        response = self.client.get("/api/analytics/yield-productivity", params=self.params())
+        self.assertEqual(response.status_code, 200, msg=response.text)
+        data = response.json()
+        self.assertEqual(data["highest_producing_block"]["block_id"], 11)
+        self.assertEqual(data["lowest_producing_block"]["block_id"], 12)
+        self.assertEqual(data["lowest_producing_block"]["harvested_quantity_kg"], 0.0)
+
     def test_empty_harvest_period_returns_zero_trends_without_division_error(self):
         self.db.query(HarvestRecord).delete()
         self.db.commit()
