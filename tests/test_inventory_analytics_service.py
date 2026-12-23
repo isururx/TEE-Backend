@@ -209,6 +209,45 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         )
         self.assertEqual(data["recent_movements"][0]["recorded_by_name"], "Other Supervisor")
 
+    def test_invalid_quantities_are_counted_and_excluded_from_totals(self):
+        self.db.add_all([
+            InventoryMovement(
+                id=5, item_id=101, movement_type="OUT", quantity=-4,
+                purpose="Invalid negative quantity", block_id=11,
+                recorded_by=2, timestamp=datetime(2026, 12, 5, 9, 0),
+            ),
+            InventoryMovement(
+                id=6, item_id=101, movement_type="OUT", quantity=float("inf"),
+                purpose="Invalid infinite quantity", block_id=11,
+                recorded_by=2, timestamp=datetime(2026, 12, 6, 9, 0),
+            ),
+        ])
+        self.db.commit()
+        data = get_inventory_consumption_analytics(self.db, self.manager, **self.params())
+        self.assertEqual(data["overview"]["invalid_quantity_records_count"], 2)
+        self.assertEqual(data["overview"]["stock_out_movement_count"], 4)
+        self.assertEqual(data["overview"]["stock_consumed_by_unit"], [
+            {"unit": "kg", "quantity": 5.0},
+            {"unit": "litres", "quantity": 2.0},
+        ])
+
+    def test_invalid_movement_type_filter_is_rejected(self):
+        with self.assertRaises(ValueError):
+            get_inventory_consumption_analytics(
+                self.db, self.manager, **self.params(), movement_type="TRANSFER",
+            )
+
+    def test_empty_period_returns_empty_analytics_and_filter_options(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager,
+            start_date=date(2026, 12, 10), end_date=date(2026, 12, 11),
+        )
+        self.assertEqual(data["overview"]["movement_count"], 0)
+        self.assertEqual(data["consumption_by_item"], [])
+        self.assertEqual(data["recent_movements"], [])
+        self.assertEqual(data["available_items"], [])
+        self.assertEqual(data["trends"]["daily"], [])
+
     def test_worker_cannot_access_inventory_analytics(self):
         with self.assertRaises(PermissionError):
             get_inventory_consumption_analytics(self.db, self.worker, **self.params())
