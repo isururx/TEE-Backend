@@ -9,6 +9,7 @@ from app.api.dependencies.auth import normalize_role
 from app.db.models.inventory_item import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.plantation_block import PlantationBlock
+from app.db.models.supplier import Supplier
 from app.db.models.user import User
 
 
@@ -136,9 +137,11 @@ def get_inventory_consumption_analytics(
             InventoryItem.unit.label("item_unit"),
             InventoryItem.supplier_id.label("supplier_id"),
             User.name.label("recorded_by_name"),
+            Supplier.name.label("supplier_name"),
         )
         .join(InventoryItem, InventoryItem.id == InventoryMovement.item_id)
         .outerjoin(User, User.id == InventoryMovement.recorded_by)
+        .outerjoin(Supplier, Supplier.id == InventoryItem.supplier_id)
         .filter(
             InventoryMovement.timestamp >= datetime.combine(period_start, time.min),
             InventoryMovement.timestamp < datetime.combine(period_end + timedelta(days=1), time.min),
@@ -266,6 +269,23 @@ def get_inventory_consumption_analytics(
         },
         "consumption_by_item": item_rows,
         "consumption_by_category": category_rows,
+        "available_items": [
+            {"item_id": item_id, "item_name": item_name}
+            for item_id, item_name in sorted(
+                {(row.item_id, row.item_name or f"Item #{row.item_id}") for row in rows},
+                key=lambda item: item[1].lower(),
+            )
+        ],
+        "available_categories": sorted({
+            (row.item_category or "General") for row in rows
+        }),
+        "available_suppliers": [
+            {"supplier_id": supplier_id, "supplier_name": supplier_name}
+            for supplier_id, supplier_name in sorted(
+                {(row.supplier_id, row.supplier_name) for row in rows if row.supplier_id is not None and row.supplier_name},
+                key=lambda item: item[1].lower(),
+            )
+        ],
         "recent_movements": [
             {
                 "movement_id": row.id,
