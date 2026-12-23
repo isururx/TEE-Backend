@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import math
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import normalize_role
@@ -160,6 +161,11 @@ def get_inventory_consumption_analytics(
         else:
             query = query.filter(InventoryMovement.block_id.in_(supervised_block_ids))
 
+    # Filter options are built from the authorized date/block scope before
+    # applying the optional user-selected filters, so users can change filters
+    # without losing other valid choices.
+    filter_options_query = query
+
     if category and category.strip():
         query = query.filter(InventoryItem.category.ilike(category.strip()))
     if item_id is not None:
@@ -169,53 +175,106 @@ def get_inventory_consumption_analytics(
     if supplier_id is not None:
         query = query.filter(InventoryItem.supplier_id == supplier_id)
 
-    rows = query.order_by(InventoryMovement.timestamp.asc(), InventoryMovement.id.asc()).all()
+    movement_count = query.with_entities(func.count(InventoryMovement.id)).scalar() or 0
+    movement_count_rows = query.with_entities(
+        InventoryMovement.movement_type,
+        func.count(InventoryMovement.id),
+    ).group_by(InventoryMovement.movement_type).all()
+    movement_counts = {kind: count for kind, count in movement_count_rows}
+    stock_in_movement_count = movement_counts.get("IN", 0)
+    stock_out_movement_count = movement_counts.get("OUT", 0)
 
-    invalid_quantity_count = 0
+    invalid_quantity_count = query.filter(
+        InventoryMovement.quantity <= 0
+    ).count()
+
+    unit_rows = query.filter(
+        InventoryMovement.quantity > 0
+    ).with_entities(
+        InventoryMovement.movement_type,
+        InventoryItem.unit,
+        func.sum(InventoryMovement.quantity),
+    ).group_by(
+        InventoryMovement.movement_type,
+        InventoryItem.unit,
+    ).all()
+
     consumed_by_unit = defaultdict(float)
     received_by_unit = defaultdict(float)
-    item_totals = defaultdict(float)
-    category_totals = defaultdict(float)
-    movement_count = 0
-    stock_in_movement_count = 0
-    stock_out_movement_count = 0
+    for kind, raw_unit, total in unit_rows:
+        unit = (raw_unit or "units").strip() or "units"
+        if kind == "OUT" and _valid_quantity(total):
+            consumed_by_unit[unit] += float(total)
+        elif kind == "IN" and _valid_quantity(total):
+            received_by_unit[unit] += float(total)
 
-    for row in rows:
-        movement_count += 1
-        if row.movement_type == "IN":
-            stock_in_movement_count += 1
-        elif row.movement_type == "OUT":
-            stock_out_movement_count += 1
-        if not _valid_quantity(row.quantity):
-            invalid_quantity_count += 1
-            continue
-        quantity = float(row.quantity)
-        unit = (row.item_unit or "units").strip() or "units"
-        if row.movement_type == "OUT":
-            consumed_by_unit[unit] += quantity
-            item_totals[(row.item_id, row.item_name or f"Item #{row.item_id}", row.item_category or "General", unit)] += quantity
-            category_totals[(row.item_category or "General", unit)] += quantity
-        elif row.movement_type == "IN":
-            received_by_unit[unit] += quantity
+    item_aggregate_rows = query.filter(
+        InventoryMovement.movement_type == "OUT",
+        InventoryMovement.quantity > 0,
+    ).with_entities(
+        InventoryMovement.item_id,
+        InventoryItem.name,
+        InventoryItem.category,
+        InventoryItem.unit,
+        func.sum(InventoryMovement.quantity),
+    ).group_by(
+        InventoryMovement.item_id,
+        InventoryItem.name,
+        InventoryItem.category,
+        InventoryItem.unit,
+    ).all()
 
     item_rows = [
         {
-            "item_id": key[0],
-            "item_name": key[1],
-            "category": key[2],
-            "quantity_consumed": round(quantity, 3),
-            "unit": key[3],
+            "item_id": row[0],
+            "item_name": row[1] or f"Item #{row[0]}",
+            "category": row[2] or "General",
+            "quantity_consumed": round(float(row[4]), 3),
+            "unit": (row[3] or "units").strip() or "units",
         }
-        for key, quantity in sorted(item_totals.items(), key=lambda pair: (-pair[1], pair[0][1].lower()))
+        for row in item_aggregate_rows
+        if _valid_quantity(row[4])
     ]
+    item_rows.sort(key=lambda row: (-row["quantity_consumed"], row["item_name"].lower()))
+
+    category_aggregate_rows = query.filter(
+        InventoryMovement.movement_type == "OUT",
+        InventoryMovement.quantity > 0,
+    ).with_entities(
+        InventoryItem.category,
+        InventoryItem.unit,
+        func.sum(InventoryMovement.quantity),
+    ).group_by(
+        InventoryItem.category,
+        InventoryItem.unit,
+    ).all()
+
     category_rows = [
         {
-            "category": key[0],
-            "quantity_consumed": round(quantity, 3),
-            "unit": key[1],
+            "category": row[0] or "General",
+            "quantity_consumed": round(float(row[2]), 3),
+            "unit": (row[1] or "units").strip() or "units",
         }
-        for key, quantity in sorted(category_totals.items(), key=lambda pair: (-pair[1], pair[0][0].lower()))
+        for row in category_aggregate_rows
+        if _valid_quantity(row[2])
     ]
+    category_rows.sort(key=lambda row: (-row["quantity_consumed"], row["category"].lower()))
+
+    option_item_rows = filter_options_query.with_entities(
+        InventoryItem.id, InventoryItem.name
+    ).distinct().order_by(InventoryItem.name.asc()).all()
+    option_category_rows = filter_options_query.with_entities(
+        InventoryItem.category
+    ).distinct().all()
+    option_supplier_rows = filter_options_query.join(
+        Supplier, Supplier.id == InventoryItem.supplier_id
+    ).with_entities(
+        InventoryItem.supplier_id, Supplier.name
+    ).distinct().order_by(Supplier.name.asc()).all()
+
+    recent_rows = query.order_by(
+        InventoryMovement.timestamp.desc(), InventoryMovement.id.desc()
+    ).limit(50).all()
 
     daily_query = (
         db.query(
@@ -244,7 +303,18 @@ def get_inventory_consumption_analytics(
     if supplier_id is not None:
         daily_query = daily_query.filter(InventoryItem.supplier_id == supplier_id)
 
-    daily_rows = daily_query.order_by(InventoryMovement.timestamp.asc(), InventoryMovement.id.asc()).all()
+    daily_rows = daily_query.filter(
+        InventoryMovement.quantity > 0
+    ).with_entities(
+        func.date(InventoryMovement.timestamp).label("movement_date"),
+        InventoryMovement.movement_type,
+        InventoryItem.unit,
+        func.sum(InventoryMovement.quantity),
+    ).group_by(
+        func.date(InventoryMovement.timestamp),
+        InventoryMovement.movement_type,
+        InventoryItem.unit,
+    ).order_by(func.date(InventoryMovement.timestamp).asc()).all()
 
     return {
         "period": {
@@ -271,20 +341,12 @@ def get_inventory_consumption_analytics(
         "consumption_by_category": category_rows,
         "available_items": [
             {"item_id": item_id, "item_name": item_name}
-            for item_id, item_name in sorted(
-                {(row.item_id, row.item_name or f"Item #{row.item_id}") for row in rows},
-                key=lambda item: item[1].lower(),
-            )
+            for item_id, item_name in option_item_rows
         ],
-        "available_categories": sorted({
-            (row.item_category or "General") for row in rows
-        }),
+        "available_categories": sorted({(row[0] or "General") for row in option_category_rows}),
         "available_suppliers": [
             {"supplier_id": supplier_id, "supplier_name": supplier_name}
-            for supplier_id, supplier_name in sorted(
-                {(row.supplier_id, row.supplier_name) for row in rows if row.supplier_id is not None and row.supplier_name},
-                key=lambda item: item[1].lower(),
-            )
+            for supplier_id, supplier_name in option_supplier_rows
         ],
         "recent_movements": [
             {
@@ -299,7 +361,7 @@ def get_inventory_consumption_analytics(
                 "recorded_by_name": row.recorded_by_name,
                 "timestamp": row.timestamp,
             }
-            for row in reversed(rows[-50:])
+            for row in reversed(recent_rows)
         ],
         "trends": _build_trends(daily_rows, period_start, period_end),
         "cost_analytics_available": False,
