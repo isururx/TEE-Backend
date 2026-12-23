@@ -134,8 +134,10 @@ def get_inventory_consumption_analytics(
             InventoryItem.category.label("item_category"),
             InventoryItem.unit.label("item_unit"),
             InventoryItem.supplier_id.label("supplier_id"),
+            User.name.label("recorded_by_name"),
         )
         .join(InventoryItem, InventoryItem.id == InventoryMovement.item_id)
+        .outerjoin(User, User.id == InventoryMovement.recorded_by)
         .filter(
             InventoryMovement.timestamp >= datetime.combine(period_start, time.min),
             InventoryMovement.timestamp < datetime.combine(period_end + timedelta(days=1), time.min),
@@ -268,6 +270,21 @@ def get_inventory_consumption_analytics(
         },
         "consumption_by_item": item_rows,
         "consumption_by_category": category_rows,
+        "recent_movements": [
+            {
+                "movement_id": row.id,
+                "item_id": row.item_id,
+                "item_name": row.item_name or f"Item #{row.item_id}",
+                "movement_type": row.movement_type,
+                "quantity": float(row.quantity) if _valid_quantity(row.quantity) else 0.0,
+                "unit": (row.item_unit or "units").strip() or "units",
+                "purpose": row.purpose,
+                "block_id": row.block_id,
+                "recorded_by_name": row.recorded_by_name,
+                "timestamp": row.timestamp,
+            }
+            for row in reversed(rows[-50:])
+        ],
         "trends": _build_trends(daily_rows, period_start, period_end),
         "cost_analytics_available": False,
         "cost_analytics_note": (
