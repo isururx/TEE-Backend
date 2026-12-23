@@ -90,14 +90,17 @@ class YieldAnalyticsApiTestCase(unittest.TestCase):
         self.assertEqual(data["previous_period"]["previous_quantity_kg"], 20.0)
         self.assertEqual(data["available_blocks"], [11, 12])
         self.assertEqual(data["block_yields"][0]["harvested_quantity_kg"], 25.0)
+        self.assertEqual(data["block_yields"][0]["area_unit"], "ha")
+        self.assertEqual(data["block_yields"][0]["yield_per_hectare"], 2.5)
         self.assertEqual(data["block_yields"][1]["harvested_quantity_kg"], 40.0)
+        self.assertEqual(data["block_yields"][1]["yield_per_hectare"], 5.0)
         self.assertEqual(data["highest_producing_block"]["block_id"], 12)
         self.assertEqual(data["daily_trend"][0]["harvested_quantity_kg"], 0.0)
         self.assertEqual(data["daily_trend"][1]["harvested_quantity_kg"], 10.0)
         self.assertEqual(len(data["daily_trend"]), 31)
         self.assertEqual(data["monthly_trend"][0]["period"], "2026-12")
         self.assertFalse(data["worker_productivity_available"])
-        self.assertIsNone(data["block_yields"][0]["yield_per_hectare"])
+        self.assertEqual(data["block_yields"][0]["yield_per_hectare"], 2.5)
 
     def test_supervisor_only_sees_assigned_block_yield(self):
         self.current_user = self.supervisor
