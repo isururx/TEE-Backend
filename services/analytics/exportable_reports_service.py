@@ -494,6 +494,19 @@ def generate_analytics_export(
         block_id, worker_id, supervisor_id, category, item_id,
         movement_type, supplier_id,
     )
+    # Block health is defined by its own rolling detection window, not by
+    # arbitrary date filters. Use the actual service window in export metadata.
+    if report_type == "block_health":
+        actual_start = payload.get("detection_window_start")
+        actual_end = payload.get("detection_window_end")
+        if isinstance(actual_start, datetime):
+            actual_start = actual_start.date()
+        if isinstance(actual_end, datetime):
+            actual_end = actual_end.date()
+        if isinstance(actual_start, date):
+            period_start = actual_start
+        if isinstance(actual_end, date):
+            period_end = actual_end
     generated = datetime.now(timezone.utc)
     title = REPORT_TITLES[report_type]
 
