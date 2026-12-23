@@ -266,7 +266,13 @@ def _insights(report_type: str, payload: dict):
 def _safe_cell(value):
     if isinstance(value, (date, datetime)):
         return value
-    if isinstance(value, (str, int, float, bool)) or value is None:
+    if isinstance(value, str):
+        # Prevent spreadsheet formula execution when exported text begins
+        # with a formula marker or a control character.
+        if value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+        return value
+    if isinstance(value, (int, float, bool)) or value is None:
         return value
     return str(value)
 
