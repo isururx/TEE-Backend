@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import math
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import normalize_role
@@ -16,6 +16,7 @@ from app.db.models.user import User
 
 INVENTORY_ANALYTICS_ROLES = {"admin", "manager", "estate manager", "supervisor"}
 VALID_MOVEMENT_TYPES = {"IN", "OUT"}
+MAX_FINITE_QUANTITY = 1.7976931348623157e308
 
 
 def _resolve_period(start_date: Optional[date], end_date: Optional[date]):
@@ -185,13 +186,17 @@ def get_inventory_consumption_analytics(
     stock_in_movement_count = movement_counts.get("IN", 0)
     stock_out_movement_count = movement_counts.get("OUT", 0)
 
-    invalid_quantity_count = query.filter(
-        InventoryMovement.quantity <= 0
-    ).count()
+    invalid_quantity_count = query.filter(or_(
+        InventoryMovement.quantity.is_(None),
+        InventoryMovement.quantity <= 0,
+        InventoryMovement.quantity > MAX_FINITE_QUANTITY,
+    )).count()
 
-    unit_rows = query.filter(
-        InventoryMovement.quantity > 0
-    ).with_entities(
+    valid_quantity_filter = (
+        InventoryMovement.quantity > 0,
+        InventoryMovement.quantity <= MAX_FINITE_QUANTITY,
+    )
+    unit_rows = query.filter(*valid_quantity_filter).with_entities(
         InventoryMovement.movement_type,
         InventoryItem.unit,
         func.sum(InventoryMovement.quantity),
@@ -211,7 +216,7 @@ def get_inventory_consumption_analytics(
 
     item_aggregate_rows = query.filter(
         InventoryMovement.movement_type == "OUT",
-        InventoryMovement.quantity > 0,
+        *valid_quantity_filter,
     ).with_entities(
         InventoryMovement.item_id,
         InventoryItem.name,
@@ -240,7 +245,7 @@ def get_inventory_consumption_analytics(
 
     category_aggregate_rows = query.filter(
         InventoryMovement.movement_type == "OUT",
-        InventoryMovement.quantity > 0,
+        *valid_quantity_filter,
     ).with_entities(
         InventoryItem.category,
         InventoryItem.unit,
@@ -304,9 +309,7 @@ def get_inventory_consumption_analytics(
     if supplier_id is not None:
         daily_query = daily_query.filter(InventoryItem.supplier_id == supplier_id)
 
-    daily_rows = daily_query.filter(
-        InventoryMovement.quantity > 0
-    ).with_entities(
+    daily_rows = daily_query.filter(*valid_quantity_filter).with_entities(
         func.date(InventoryMovement.timestamp).label("movement_date"),
         InventoryMovement.movement_type,
         InventoryItem.unit,
