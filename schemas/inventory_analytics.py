@@ -65,11 +65,24 @@ class InventoryAnalyticsTrends(BaseModel):
     monthly: List[InventoryTrendPoint] = Field(default_factory=list)
 
 
+class InventoryAnalyticsItemOption(BaseModel):
+    item_id: int
+    item_name: str
+
+
+class InventoryAnalyticsSupplierOption(BaseModel):
+    supplier_id: int
+    supplier_name: str
+
+
 class InventoryConsumptionAnalyticsResponse(BaseModel):
     period: InventoryAnalyticsPeriod
     overview: InventoryAnalyticsOverview
     consumption_by_item: List[InventoryItemConsumption]
     consumption_by_category: List[InventoryCategoryConsumption]
+    available_items: List[InventoryAnalyticsItemOption] = Field(default_factory=list)
+    available_categories: List[str] = Field(default_factory=list)
+    available_suppliers: List[InventoryAnalyticsSupplierOption] = Field(default_factory=list)
     recent_movements: List[InventoryMovementRecord] = Field(default_factory=list)
     trends: InventoryAnalyticsTrends
     cost_analytics_available: bool
