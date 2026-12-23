@@ -362,7 +362,7 @@ def get_inventory_consumption_analytics(
                 "recorded_by_name": row.recorded_by_name,
                 "timestamp": row.timestamp,
             }
-            for row in reversed(recent_rows)
+            for row in recent_rows
         ],
         "trends": _build_trends(daily_rows, period_start, period_end),
         "cost_analytics_available": False,
