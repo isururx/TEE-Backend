@@ -13,6 +13,7 @@ from app.api.routes.analytics.disease_analytics import router as analytics_route
 from app.api.routes.analytics.overview import router as overview_analytics_router
 from app.api.routes.analytics.yield_analytics import router as yield_analytics_router
 from app.api.routes.analytics.inventory_analytics import router as inventory_analytics_router
+from app.api.routes.analytics.worker_performance import router as worker_performance_router
 from app.api.routes.inventory.inventory import inventory_router, suppliers_router
 from app.api.routes.users.activity_logs import router as activity_logs_router
 
@@ -101,6 +102,12 @@ api_router.include_router(
     inventory_analytics_router,
     prefix="/analytics",
     tags=["Inventory Consumption Analytics"]
+)
+
+api_router.include_router(
+    worker_performance_router,
+    prefix="/analytics",
+    tags=["Worker Performance Analytics"]
 )
 
 api_router.include_router(
