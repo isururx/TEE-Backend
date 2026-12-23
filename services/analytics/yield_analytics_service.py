@@ -65,12 +65,16 @@ def get_yield_productivity_report(
         ]
         if block_id is not None and block_id not in authorised_ids:
             raise PermissionError("You are not authorized to view this plantation block.")
+        available_block_ids = authorised_ids
         scoped_ids = [block_id] if block_id is not None else authorised_ids
         role_scope = "supervised_blocks"
     else:
+        available_block_ids = [
+            row[0] for row in db.query(PlantationBlock.id)
+            .order_by(PlantationBlock.id.asc()).all()
+        ]
         if block_id is not None:
-            exists = db.query(PlantationBlock.id).filter(PlantationBlock.id == block_id).first()
-            if not exists:
+            if block_id not in available_block_ids:
                 raise LookupError("Plantation block not found.")
             scoped_ids = [block_id]
             role_scope = "selected_block"
@@ -131,7 +135,7 @@ def get_yield_productivity_report(
             "change_percent": _percent_change(current_total, previous_total),
         },
         "block_yields": block_results,
-        "available_blocks": block_ids,
+        "available_blocks": available_block_ids,
         "highest_producing_block": highest,
         "lowest_producing_block": lowest,
         "daily_trend": _trend(current_rows, "daily"),
