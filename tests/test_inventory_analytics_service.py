@@ -163,6 +163,52 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         self.assertEqual(data["overview"]["movement_count"], 2)
         self.assertTrue(all(row["item_id"] == 101 for row in data["consumption_by_item"]))
 
+    def test_stock_in_filter_returns_received_quantities_and_trend(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager, **self.params(), movement_type="IN",
+        )
+        self.assertEqual(data["overview"]["stock_received_by_unit"], [
+            {"unit": "kg", "quantity": 20.0},
+        ])
+        self.assertEqual(data["consumption_by_item"], [])
+        self.assertTrue(all(
+            row["movement_type"] == "IN"
+            for row in data["trends"]["daily"]
+        ))
+
+    def test_trend_contains_zero_values_for_missing_days(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager,
+            start_date=date(2026, 12, 2), end_date=date(2026, 12, 4),
+        )
+        daily_out = [
+            row for row in data["trends"]["daily"]
+            if row["movement_type"] == "OUT" and row["unit"] == "kg"
+        ]
+        self.assertEqual([row["quantity"] for row in daily_out], [5.0, 0.0, 0.0])
+
+    def test_filter_options_are_scoped_to_authorized_supervisor_blocks(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.supervisor, **self.params(),
+        )
+        self.assertEqual(data["available_items"], [
+            {"item_id": 101, "item_name": "Urea"},
+        ])
+        self.assertEqual(data["available_categories"], ["Fertilizers"])
+        self.assertEqual(data["available_suppliers"], [
+            {"supplier_id": 20, "supplier_name": "Green Supplies"},
+        ])
+
+    def test_recent_movements_are_limited_and_newest_first_in_payload(self):
+        data = get_inventory_consumption_analytics(
+            self.db, self.manager, **self.params(),
+        )
+        self.assertEqual(
+            [row["movement_id"] for row in data["recent_movements"]],
+            [1, 2, 3],
+        )
+        self.assertEqual(data["recent_movements"][0]["recorded_by_name"], "Supervisor")
+
     def test_worker_cannot_access_inventory_analytics(self):
         with self.assertRaises(PermissionError):
             get_inventory_consumption_analytics(self.db, self.worker, **self.params())
