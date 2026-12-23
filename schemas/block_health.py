@@ -42,6 +42,7 @@ class PlantationBlockHealthItem(BaseModel):
     health_status: str
     health_status_reason: str
     recent_detection_count: int = 0
+    selected_detection_count: int = 0
     latest_detection: Optional[BlockHealthDetection] = None
     recent_detections: List[BlockHealthDetection] = Field(default_factory=list)
     worker_coverage: BlockHealthWorkerCoverage
@@ -54,6 +55,8 @@ class PlantationBlockHealthResponse(BaseModel):
     lookback_days: int
     detection_window_start: date
     detection_window_end: date
+    selected_date_start: date
+    selected_date_end: date
     map_type: str = "non_geographic_block_overview"
     geographic_map_available: bool = False
     geographic_map_note: str
