@@ -182,10 +182,10 @@ def get_worker_performance_analytics(
         Attendance.Date <= period_end,
         Attendance.worker_id.in_(worker_ids) if worker_ids else Attendance.worker_id == -1,
     )
-    if role == "supervisor":
+    if role == "supervisor" or supervisor_id is not None:
         attendance_query = attendance_query.filter(
-            Attendance.assigned_block_id.in_(supervised_block_ids)
-        ) if supervised_block_ids else attendance_query.filter(Attendance.id == -1)
+            Attendance.assigned_block_id.in_(authorized_block_ids)
+        ) if authorized_block_ids else attendance_query.filter(Attendance.id == -1)
     if block_id is not None:
         attendance_query = attendance_query.filter(Attendance.assigned_block_id == block_id)
     attendance_rows = attendance_query.order_by(Attendance.Date.asc(), Attendance.id.asc()).all()
