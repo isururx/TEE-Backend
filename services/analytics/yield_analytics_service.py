@@ -35,8 +35,7 @@ def _trend(rows, granularity: str):
         if granularity == "daily":
             key = record_date.isoformat()
         elif granularity == "weekly":
-            monday = record_date - timedelta(days=record_date.weekday())
-            key = monday.isoformat()
+            key = (record_date - timedelta(days=record_date.weekday())).isoformat()
         else:
             key = record_date.strftime("%Y-%m")
         totals[key] += float(record.quantity_kg or 0)
@@ -62,7 +61,7 @@ def get_yield_productivity_report(
         authorised_ids = [
             row[0] for row in db.query(PlantationBlock.id)
             .filter(PlantationBlock.supervisor_id == current_user.id)
-            .all()
+            .order_by(PlantationBlock.id.asc()).all()
         ]
         if block_id is not None and block_id not in authorised_ids:
             raise PermissionError("You are not authorized to view this plantation block.")
@@ -106,13 +105,11 @@ def get_yield_productivity_report(
     for record in current_rows:
         totals[record.block_id] += float(record.quantity_kg or 0)
 
-    block_area = {block.id: float(block.area) if block.area is not None else None for block in blocks}
     block_results = [
         {
             "block_id": block.id,
             "harvested_quantity_kg": round(totals.get(block.id, 0.0), 2),
-            "block_area": block_area[block.id],
-            # The existing PlantationBlock.area field has no documented unit.
+            "block_area": float(block.area) if block.area is not None else None,
             "area_unit": None,
             "yield_per_hectare": None,
         }
@@ -134,6 +131,7 @@ def get_yield_productivity_report(
             "change_percent": _percent_change(current_total, previous_total),
         },
         "block_yields": block_results,
+        "available_blocks": block_ids,
         "highest_producing_block": highest,
         "lowest_producing_block": lowest,
         "daily_trend": _trend(current_rows, "daily"),
@@ -144,9 +142,5 @@ def get_yield_productivity_report(
             "Worker-level harvest productivity is unavailable because harvest_records "
             "does not store a reliable worker association. No worker quantities are inferred."
         ),
-        "filters": {
-            "block_id": block_id,
-            "role_scope": role_scope,
-            "available_block_ids": block_ids,
-        },
+        "filters": {"block_id": block_id, "role_scope": role_scope},
     }
