@@ -155,6 +155,14 @@ def get_plantation_block_health(
             .all()
         )
         # The selected global range controls the historical detail list only.
+        selected_detection_count = (
+            detection_query
+            .filter(
+                DiseaseDetection.timestamp >= selected_start_at,
+                DiseaseDetection.timestamp < selected_end_exclusive,
+            )
+            .count()
+        )
         selected_detection_rows = (
             detection_query
             .filter(
@@ -162,6 +170,7 @@ def get_plantation_block_health(
                 DiseaseDetection.timestamp < selected_end_exclusive,
             )
             .order_by(DiseaseDetection.timestamp.desc(), DiseaseDetection.id.desc())
+            .limit(10)
             .all()
         )
 
@@ -201,7 +210,7 @@ def get_plantation_block_health(
             "health_status": health_status,
             "health_status_reason": health_reason,
             "recent_detection_count": len(health_detection_rows),
-            "selected_detection_count": len(selected_detection_rows),
+            "selected_detection_count": selected_detection_count,
             "latest_detection": (
                 {
                     "detection_id": int(health_detection_rows[0].detection_id),
