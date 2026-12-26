@@ -18,7 +18,7 @@ from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
 from app.db.models.attendance import Attendance
 from app.db.models.detection import DiseaseDetection
-from app.db.models.inventory_item import InventoryItem
+from app.db.models.inventory_items import InventoryItem
 from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier
 from app.db.models.task import Task
