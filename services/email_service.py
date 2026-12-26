@@ -1,11 +1,18 @@
 import html
+import logging
 import os
 import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr
+from typing import Optional, TYPE_CHECKING
 from dotenv import load_dotenv
 
+if TYPE_CHECKING:
+    from app.db.models.inventory_items import InventoryItem
+
 load_dotenv()
+
+logger = logging.getLogger(__name__)
 
 
 def _send_email(msg: EmailMessage) -> None:
@@ -55,7 +62,15 @@ def send_low_stock_alert(
     recipient_email: Optional[str] = None,
 ) -> bool:
     """Format and send a low stock alert email for an inventory item."""
-    target_email = recipient_email or ALERT_RECIPIENT_EMAIL
+    target_email = (
+        recipient_email
+        or os.getenv("ALERT_RECIPIENT_EMAIL")
+        or os.getenv("SMTP_USER")
+    )
+    if not target_email:
+        logger.warning("Low stock alert skipped: no recipient email configured")
+        return False
+
     subject = f"[Low Stock Alert] {item.name} ({item.quantity} {item.unit} remaining)"
 
     supplier = getattr(item, "supplier", None)
@@ -96,12 +111,13 @@ def send_low_stock_alert(
         f"</body></html>"
     )
 
-    return send_email(
-        to_email=target_email,
-        subject=subject,
-        body=body,
-        html_body=html_body,
-    )
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["To"] = target_email
+    msg.set_content(body)
+    msg.add_alternative(html_body, subtype="html")
+    _send_email(msg)
+    return True
 
 
 

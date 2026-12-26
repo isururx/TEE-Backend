@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.db.database import Base
-from app.db.models.inventory_item import InventoryItem
+from app.db.models.inventory_items import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier

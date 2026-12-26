@@ -7,7 +7,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import normalize_role
-from app.db.models.inventory_item import InventoryItem
+from app.db.models.inventory_items import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier

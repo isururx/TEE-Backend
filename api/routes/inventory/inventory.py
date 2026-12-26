@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import MANAGEMENT_ROLES, OPERATIONS_ROLES, require_roles
 from app.db.database import get_db
-from app.db.models.inventory_item import InventoryItem
+from app.db.models.inventory_items import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.supplier import Supplier
 from app.db.models.user import User

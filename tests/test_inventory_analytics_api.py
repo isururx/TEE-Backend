@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.api.dependencies.auth import get_current_user
 from app.api.routes.analytics.inventory_analytics import router as inventory_analytics_router
 from app.db.database import Base, get_db
-from app.db.models.inventory_item import InventoryItem
+from app.db.models.inventory_items import InventoryItem
 from app.db.models.inventory_movement import InventoryMovement
 from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier
