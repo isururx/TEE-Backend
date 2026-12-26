@@ -496,14 +496,19 @@ def generate_analytics_export(
         block_id, worker_id, supervisor_id, category, item_id,
         movement_type, supplier_id,
     )
-    # Export metadata retains the user's selected reporting period.
-    # Block Health classification itself continues to use its fixed rolling
-    # detection window; only its historical detection details use this range.
+    # Block Health PDF reports describe the fixed rolling detection window,
+    # while other exports retain the user's selected reporting period.
+    export_start = period_start
+    export_end = period_end
+    if report_type == "block_health" and export_format == "pdf":
+        export_start = payload.get("detection_window_start") or period_start
+        export_end = payload.get("detection_window_end") or period_end
+
     generated = datetime.now(timezone.utc)
     title = REPORT_TITLES[report_type]
 
     if export_format == "pdf":
-        content = _pdf_bytes(report_type, title, period_start, period_end, generated, payload)
+        content = _pdf_bytes(report_type, title, export_start, export_end, generated, payload)
         media_type = "application/pdf"
         extension = "pdf"
     else:
@@ -511,5 +516,5 @@ def generate_analytics_export(
         media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         extension = "xlsx"
 
-    filename = f"tee_{report_type}_report_{period_start.isoformat()}_{period_end.isoformat()}.{extension}"
+    filename = f"tee_{report_type}_report_{export_start.isoformat()}_{export_end.isoformat()}.{extension}"
     return content, media_type, filename
