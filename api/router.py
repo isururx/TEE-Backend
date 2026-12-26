@@ -89,6 +89,9 @@ api_router.include_router(
     inventory_movements_router,
     prefix="/inventory/movements",
     tags=["Inventory Movements"]
+)
+
+api_router.include_router(
     dashboard_router,
     prefix="/dashboard",
     tags=["Dashboard"]
