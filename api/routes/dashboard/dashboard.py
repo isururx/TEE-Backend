@@ -64,6 +64,18 @@ def get_admin_dashboard(
         .scalar()
         or 0
     )
+    field_workers = (
+        db.query(func.count(User.id))
+        .filter(User.status == "active", User.role.ilike("%worker%"))
+        .scalar()
+        or 0
+    )
+    pending_approvals = (
+        db.query(func.count(User.id))
+        .filter(User.status == "pending")
+        .scalar()
+        or 0
+    )
     total_blocks = db.query(func.count(PlantationBlock.id)).scalar() or 0
 
     logs = (
@@ -89,6 +101,8 @@ def get_admin_dashboard(
         "total_users": total_users,
         "estate_managers": estate_managers,
         "supervisors": supervisors,
+        "field_workers": field_workers,
+        "pending_approvals": pending_approvals,
         "total_blocks": total_blocks,
         "recent_logs": recent_logs,
     }
