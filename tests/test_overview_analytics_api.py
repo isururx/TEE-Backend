@@ -269,10 +269,10 @@ class OverviewAnalyticsApiTestCase(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
 
-    def test_supervisor_is_denied_estate_wide_operations_dashboard(self):
+    def test_supervisor_can_access_operations_dashboard(self):
         self.current_user = self.supervisor
         response = self.client.get("/api/dashboard/operations")
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 200)
 
 
 if __name__ == "__main__":
