@@ -119,7 +119,17 @@ class InventoryAnalyticsServiceTestCase(unittest.TestCase):
         self.assertEqual(data["filters"]["role_scope"], "supervised_blocks")
 
     def test_supervisor_with_no_blocks_sees_no_movements(self):
-        data = get_inventory_consumption_analytics(self.db, self.other_supervisor, **self.params())
+        supervisor_without_blocks = User(
+            id=5, name="Supervisor Without Blocks",
+            email="inventory-no-blocks@test.local",
+            password="test", role="Supervisor", status="active",
+        )
+        self.db.add(supervisor_without_blocks)
+        self.db.flush()
+
+        data = get_inventory_consumption_analytics(
+            self.db, supervisor_without_blocks, **self.params()
+        )
         self.assertEqual(data["overview"]["movement_count"], 0)
         self.assertEqual(data["consumption_by_item"], [])
 
