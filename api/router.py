@@ -18,9 +18,16 @@ from app.api.routes.analytics.block_health import router as block_health_router
 from app.api.routes.analytics.exportable_reports import router as exportable_reports_router
 from app.api.routes.Inventory.inventory import inventory_router, suppliers_router
 from app.api.routes.users.activity_logs import router as activity_logs_router
+from app.api.routes.chatbot.chatbot import router as chatbot_router
 
 
 api_router = APIRouter()
+
+api_router.include_router(
+    chatbot_router,
+    prefix="/chatbot",
+    tags=["AI Chatbot"],
+)
 
 api_router.include_router(
     test_auth_router,
