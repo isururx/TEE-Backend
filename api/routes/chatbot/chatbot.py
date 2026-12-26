@@ -4,7 +4,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.dependencies.auth import get_current_user
+from app.api.dependencies.auth import get_current_user, normalize_role
 from app.api.chatbot.gemini_service import (
     DEFAULT_MODEL,
     GeminiNotConfiguredError,
@@ -48,14 +48,20 @@ def chat_with_assistant(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
 ):
-    """Send a message to Gemini using the current user's authenticated session."""
+    """Send a role-aware message using the authenticated user's session."""
     history = [
         {"role": item.role, "content": item.content}
         for item in request.history
     ]
+    available_tools = get_available_tools(current_user.role)
 
     try:
-        reply = generate_chat_reply(request.message, history)
+        reply = generate_chat_reply(
+            request.message,
+            history,
+            user_role=normalize_role(current_user.role),
+            available_tools=available_tools,
+        )
     except GeminiNotConfiguredError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
