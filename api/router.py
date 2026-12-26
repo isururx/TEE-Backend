@@ -8,6 +8,9 @@ from app.api.routes.workers.workers import router as workers_router
 from app.api.routes.tasks.tasks import router as tasks_router
 from app.api.routes.attendance.attendance import router as attendance_router
 from app.api.routes.users.test_auth import router as test_auth_router
+from app.api.routes.suppliers.suppliers import router as suppliers_router
+from app.api.routes.inventory.items import router as inventory_items_router
+from app.api.routes.inventory.movements import router as inventory_movements_router
 from app.api.routes.dashboard.dashboard import router as dashboard_router
 from app.api.routes.analytics.disease_analytics import router as analytics_router
 from app.api.routes.analytics.overview import router as overview_analytics_router
@@ -71,6 +74,21 @@ api_router.include_router(
 )
 
 api_router.include_router(
+    suppliers_router,
+    prefix="/suppliers",
+    tags=["Suppliers"]
+)
+
+api_router.include_router(
+    inventory_items_router,
+    prefix="/inventory/items",
+    tags=["Inventory Items"]
+)
+
+api_router.include_router(
+    inventory_movements_router,
+    prefix="/inventory/movements",
+    tags=["Inventory Movements"]
     dashboard_router,
     prefix="/dashboard",
     tags=["Dashboard"]

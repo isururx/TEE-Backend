@@ -20,7 +20,7 @@ class InventoryMovement(Base):
         Integer,
         ForeignKey("plantation_blocks.id"),
         nullable=True
-    )
+    )                                                                                                                                                                                           
     recorded_by = Column(
         Integer,
         ForeignKey("users.id"),
