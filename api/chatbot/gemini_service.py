@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types
 
 
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 SYSTEM_INSTRUCTION = (
     "You are the TEE (Tea Estate Management) assistant. "
     "Help authenticated estate users understand the TEE system and their work. "
