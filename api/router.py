@@ -16,7 +16,7 @@ from app.api.routes.analytics.inventory_analytics import router as inventory_ana
 from app.api.routes.analytics.worker_performance import router as worker_performance_router
 from app.api.routes.analytics.block_health import router as block_health_router
 from app.api.routes.analytics.exportable_reports import router as exportable_reports_router
-from app.api.routes.Inventory.inventory import inventory_router, suppliers_router
+from app.api.routes.inventory.inventory import inventory_router, suppliers_router
 from app.api.routes.users.activity_logs import router as activity_logs_router
 
 
