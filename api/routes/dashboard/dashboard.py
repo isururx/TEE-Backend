@@ -90,7 +90,6 @@ def get_admin_dashboard(
         "estate_managers": estate_managers,
         "supervisors": supervisors,
         "total_blocks": total_blocks,
-        "system_health": "99.9%",
         "recent_logs": recent_logs,
     }
 
@@ -98,20 +97,25 @@ def get_admin_dashboard(
 @router.get("/operations")
 def get_operations_dashboard(
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
-    """Return live workers, suppliers, low-stock items, tasks, blocks, and attendance for Manager/Supervisor dashboards."""
-    workers_rows = db.query(Worker).order_by(Worker.id.asc()).all()
+    """Return estate-wide operations data for Admin and management roles only."""
+    workers_rows = (
+        db.query(Worker, User.status)
+        .join(User, User.id == Worker.id)
+        .order_by(Worker.id.asc())
+        .all()
+    )
     workers = [
         {
-            "id": f"W{w.id:03d}",
-            "raw_id": w.id,
-            "name": w.name,
+            "id": f"W{worker.id:03d}",
+            "raw_id": worker.id,
+            "name": worker.name,
             "role": "Field Worker",
-            "block": f"Block {w.assigned_block}" if w.assigned_block else "Unassigned",
-            "status": "Active",
+            "block": f"Block {worker.assigned_block}" if worker.assigned_block else "Unassigned",
+            "status": (user_status or "unknown").capitalize(),
         }
-        for w in workers_rows
+        for worker, user_status in workers_rows
     ]
 
     supervisors_rows = (
@@ -215,7 +219,7 @@ def get_worker_dashboard_summary(
 def create_dashboard_supplier(
     data: SupplierCreate,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
     supplier = Supplier(
         name=data.name,
@@ -239,7 +243,7 @@ def create_dashboard_supplier(
 def delete_dashboard_supplier(
     supplier_id: int,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
 ):
     supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supplier:
