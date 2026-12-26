@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.dependencies.auth import get_current_user
-from app.api.chatbot.gemini_service import GeminiNotConfiguredError, generate_chat_reply
+from app.api.chatbot.gemini_service import (
+    DEFAULT_MODEL,
+    GeminiNotConfiguredError,
+    generate_chat_reply,
+)
 from app.api.chatbot.tool_registry import get_available_tools
 from app.db.models.user import User
 
@@ -66,5 +70,5 @@ def chat_with_assistant(
 
     return {
         "reply": reply,
-        "model": os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
+        "model": os.getenv("GEMINI_MODEL", DEFAULT_MODEL),
     }
