@@ -11,6 +11,16 @@ from app.api.routes.users.test_auth import router as test_auth_router
 from app.api.routes.suppliers.suppliers import router as suppliers_router
 from app.api.routes.inventory.items import router as inventory_items_router
 from app.api.routes.inventory.movements import router as inventory_movements_router
+from app.api.routes.dashboard.dashboard import router as dashboard_router
+from app.api.routes.analytics.disease_analytics import router as analytics_router
+from app.api.routes.analytics.overview import router as overview_analytics_router
+from app.api.routes.analytics.yield_analytics import router as yield_analytics_router
+from app.api.routes.analytics.inventory_analytics import router as inventory_analytics_router
+from app.api.routes.analytics.worker_performance import router as worker_performance_router
+from app.api.routes.analytics.block_health import router as block_health_router
+from app.api.routes.analytics.exportable_reports import router as exportable_reports_router
+from app.api.routes.inventory.inventory import inventory_router, suppliers_router
+from app.api.routes.users.activity_logs import router as activity_logs_router
 
 
 api_router = APIRouter()
@@ -79,4 +89,67 @@ api_router.include_router(
     inventory_movements_router,
     prefix="/inventory/movements",
     tags=["Inventory Movements"]
+    dashboard_router,
+    prefix="/dashboard",
+    tags=["Dashboard"]
+)
+
+api_router.include_router(
+    activity_logs_router,
+    prefix="/activity-logs",
+    tags=["Activity Logs"]
+)
+
+api_router.include_router(
+    analytics_router,
+    prefix="/analytics",
+    tags=["Disease Analytics"]
+)
+
+api_router.include_router(
+    overview_analytics_router,
+    prefix="/analytics",
+    tags=["Analytics Overview"]
+)
+
+api_router.include_router(
+    yield_analytics_router,
+    prefix="/analytics",
+    tags=["Yield & Productivity Analytics"]
+)
+
+api_router.include_router(
+    inventory_analytics_router,
+    prefix="/analytics",
+    tags=["Inventory Consumption Analytics"]
+)
+
+api_router.include_router(
+    worker_performance_router,
+    prefix="/analytics",
+    tags=["Worker Performance Analytics"]
+)
+
+api_router.include_router(
+    block_health_router,
+    prefix="/analytics",
+    tags=["Plantation Block Health"]
+)
+
+api_router.include_router(
+    exportable_reports_router,
+    prefix="/analytics",
+    tags=["Exportable Analytics Reports"]
+)
+
+api_router.include_router(
+    inventory_router,
+    prefix="/inventory",
+    tags=["Inventory"]
+)
+
+api_router.include_router(
+    suppliers_router,
+    prefix="/suppliers",
+    tags=["Suppliers"]
 )

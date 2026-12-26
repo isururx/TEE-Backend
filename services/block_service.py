@@ -11,6 +11,51 @@ from app.db.models.block_activity_log import BlockActivityLog
 from app.schemas.block import BlockCreate, BlockUpdate, HarvestRecordCreate
 
 
+def log_block_event(
+    db: Session,
+    block_id: int,
+    title: str,
+    operator: Optional[str] = None,
+    commit: bool = True,
+) -> BlockActivityLog:
+    """MT-14: Central helper for writing block timeline events.
+
+    All cross-entity hooks (tasks, harvest, attendance, detection,
+    inventory) should call this instead of constructing
+    ``BlockActivityLog`` rows inline, so title/operator conventions
+    and commit behaviour stay consistent.
+
+    Args:
+        db: Active SQLAlchemy session.
+        block_id: Target plantation block id (FK, required).
+        title: Short human-readable event title, e.g.
+            ``"Task #3 marked FINISHED"``.
+        operator: Who triggered the event (worker/supervisor name,
+            ``"System"``, ...). Nullable.
+        commit: When True (default) the row is committed immediately.
+            Pass ``commit=False`` when the caller will commit the
+            surrounding transaction itself (avoids partial commits).
+
+    Returns:
+        The persisted (refreshed when committed) ``BlockActivityLog``.
+    """
+    if not title or not title.strip():
+        raise HTTPException(status_code=400, detail="Activity title is required")
+
+    log = BlockActivityLog(
+        block_id=block_id,
+        title=title.strip(),
+        operator=operator,
+    )
+    db.add(log)
+    if commit:
+        db.commit()
+        db.refresh(log)
+    else:
+        db.flush()
+    return log
+
+
 def calculate_block_stats(block: PlantationBlock, db: Session) -> dict:
     total_harvest = db.query(func.coalesce(func.sum(HarvestRecord.quantity_kg), 0.0)).filter(
         HarvestRecord.block_id == block.id
@@ -87,13 +132,13 @@ def create_new_block(db: Session, data: BlockCreate) -> dict:
     db.commit()
     db.refresh(new_block)
 
-    init_log = BlockActivityLog(
+    # MT-18a: creation log via helper (own commit — block id only exists after the commit above).
+    log_block_event(
+        db,
         block_id=new_block.id,
         title="Block Registered",
-        operator="System Admin"
+        operator="System Admin",
     )
-    db.add(init_log)
-    db.commit()
 
     return calculate_block_stats(new_block, db)
 
@@ -103,14 +148,30 @@ def update_block_details(db: Session, block_id: int, data: BlockUpdate) -> dict:
     if not block:
         raise HTTPException(status_code=404, detail=f"Block {block_id} not found")
 
-    if data.area is not None:
+    # MT-18b: track which editable fields actually changed for the timeline title.
+    changed = []
+    if data.area is not None and data.area != block.area:
+        changed.append("area")
         block.area = data.area
-    if data.tea_variety is not None:
+    if data.tea_variety is not None and data.tea_variety != block.tea_variety:
+        changed.append("tea variety")
         block.tea_variety = data.tea_variety
-    if data.plant_date is not None:
+    if data.plant_date is not None and data.plant_date != block.plant_date:
+        changed.append("plant date")
         block.plant_date = data.plant_date
-    if data.supervisor_id is not None:
+    if data.supervisor_id is not None and data.supervisor_id != block.supervisor_id:
+        changed.append("supervisor")
         block.supervisor_id = data.supervisor_id
+
+    # Edit log in the same transaction (commit=False; single commit below).
+    if changed:
+        log_block_event(
+            db,
+            block_id=block_id,
+            title=f"Block Updated ({', '.join(changed)})",
+            operator="System Admin",
+            commit=False,
+        )
 
     db.commit()
     db.refresh(block)
@@ -151,12 +212,15 @@ def add_harvest_entry(db: Session, block_id: int, data: HarvestRecordCreate) -> 
     )
     db.add(record)
 
-    log = BlockActivityLog(
+    # MT-16: harvest creation -> block timeline via helper, same transaction
+    # (commit=False; single commit below keeps record + log atomic).
+    log_block_event(
+        db,
         block_id=block_id,
         title=f"Harvest Logged ({data.quantity_kg} kg)",
-        operator="Field Supervisor"
+        operator="Field Supervisor",
+        commit=False,
     )
-    db.add(log)
 
     db.commit()
     db.refresh(record)
@@ -186,11 +250,14 @@ def delete_harvest_record(db: Session, block_id: int, record_id: int) -> None:
 
     db.delete(record)
 
-    log = BlockActivityLog(
+    # MT-17: harvest deletion -> block timeline via helper, same transaction
+    # (commit=False; single commit below keeps delete + log atomic).
+    log_block_event(
+        db,
         block_id=block_id,
         title=f"Harvest Record Deleted (ID: {record_id})",
-        operator="Manager"
+        operator="Manager",
+        commit=False,
     )
-    db.add(log)
     db.commit()
 
