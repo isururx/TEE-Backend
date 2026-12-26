@@ -97,9 +97,9 @@ def get_admin_dashboard(
 @router.get("/operations")
 def get_operations_dashboard(
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
 ):
-    """Return estate-wide operations data for Admin and management roles only."""
+    """Return estate-wide operations data for admins, managers and supervisors."""
     workers_rows = (
         db.query(Worker, User.status)
         .join(User, User.id == Worker.id)
@@ -219,7 +219,7 @@ def get_worker_dashboard_summary(
 def create_dashboard_supplier(
     data: SupplierCreate,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
 ):
     supplier = Supplier(
         name=data.name,
@@ -243,7 +243,7 @@ def create_dashboard_supplier(
 def delete_dashboard_supplier(
     supplier_id: int,
     db: Session = Depends(get_db),
-    _current_user: User = Depends(require_roles(MANAGEMENT_ROLES)),
+    _current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
 ):
     supplier = db.query(Supplier).filter(Supplier.id == supplier_id).first()
     if not supplier:
