@@ -132,6 +132,7 @@ def get_inventory_consumption_analytics(
             InventoryMovement.item_id,
             InventoryMovement.movement_type,
             InventoryMovement.quantity,
+            InventoryMovement.purpose,
             InventoryMovement.timestamp,
             InventoryMovement.block_id,
             InventoryItem.name.label("item_name"),
