@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta
 from secrets import randbelow, token_urlsafe
 from typing import Optional
@@ -261,6 +262,20 @@ async def login(
     }
 
 
+EMAIL_DOMAIN_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$")
+
+
+def _nic_exists(db: Session, nic_digits: str) -> bool:
+    """Return True if a user or worker already uses this 12-digit NIC."""
+    if db.query(User).filter(User.nic == nic_digits).first():
+        return True
+    try:
+        nic_int = int(nic_digits)
+    except ValueError:
+        return False
+    return db.query(Worker).filter(Worker.NIC == nic_int).first() is not None
+
+
 @router.post("/register")
 async def register(
     data: RegisterRequest,
@@ -269,8 +284,13 @@ async def register(
 ):
     username = data.username.strip()
     email = data.email.strip().lower()
-    if not username or not email or "@" not in email:
-        raise HTTPException(status_code=400, detail="Valid username and email are required")
+    if not username:
+        raise HTTPException(status_code=400, detail="Valid username is required")
+    if not email or not EMAIL_DOMAIN_PATTERN.match(email):
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid email address with a domain (e.g., name@example.com)",
+        )
 
     if db.query(User).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=400, detail="An account with this email already exists")
@@ -297,10 +317,22 @@ async def register(
 
     password_hash = hash_password(data.password)
     phone_str = (data.phone_num or "").strip()
-    nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
-    if not nic_digits:
-        raise HTTPException(status_code=400, detail="Valid NIC number is required")
-    phone_digits = "".join(ch for ch in phone_str if ch.isdigit())
+    nic_raw = (data.nic or "").strip()
+    if not nic_raw or not nic_raw.isdigit() or len(nic_raw) != 12:
+        raise HTTPException(
+            status_code=400,
+            detail="NIC must be exactly 12 digits with numbers only",
+        )
+    if _nic_exists(db, nic_raw):
+        raise HTTPException(status_code=400, detail="An account with this NIC already exists")
+    nic_digits = nic_raw
+
+    if not phone_str or not phone_str.isdigit() or len(phone_str) != 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Phone number must be exactly 10 digits",
+        )
+    phone_digits = phone_str
     first_name = (data.first_name or "").strip() or None
     last_name = (data.last_name or "").strip() or None
     full_name = " ".join(
@@ -391,6 +423,10 @@ async def verify_registration_otp(
     if db.query(User).filter(User.name == payload["username"]).first():
         registration_otp_store.pop(email, None)
         raise HTTPException(status_code=400, detail="This username is already taken")
+
+    if payload.get("nic_digits") and _nic_exists(db, payload["nic_digits"]):
+        registration_otp_store.pop(email, None)
+        raise HTTPException(status_code=400, detail="An account with this NIC already exists")
 
     _sync_sequence(db, "users")
     selected_role = payload.get("role", "Worker")
