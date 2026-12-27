@@ -326,7 +326,13 @@ async def register(
     if _nic_exists(db, nic_raw):
         raise HTTPException(status_code=400, detail="An account with this NIC already exists")
     nic_digits = nic_raw
-    phone_digits = "".join(ch for ch in phone_str if ch.isdigit())
+
+    if not phone_str or not phone_str.isdigit() or len(phone_str) != 10:
+        raise HTTPException(
+            status_code=400,
+            detail="Phone number must be exactly 10 digits",
+        )
+    phone_digits = phone_str
     first_name = (data.first_name or "").strip() or None
     last_name = (data.last_name or "").strip() or None
     full_name = " ".join(
