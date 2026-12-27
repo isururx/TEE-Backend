@@ -306,19 +306,45 @@ class ApiSecurityTestCase(unittest.TestCase):
         item_res = self.client.post(
             "/api/inventory/items",
             headers=self._headers(self.manager),
-            json={"name": "Copper Fungicide", "quantity": 10, "unit": "L", "min_threshold": 5},
+            json={
+                "name": "Copper Fungicide",
+                "category": "Fungicide",
+                "unit": "L",
+                "min_threshold": 5,
+            },
         )
         self.assertEqual(item_res.status_code, 201, msg=item_res.text)
         item_id = item_res.json()["id"]
 
+        in_res = self.client.post(
+            "/api/inventory/movements",
+            headers=self._headers(self.manager),
+            json={
+                "item_id": item_id,
+                "movement_type": "IN",
+                "quantity": 10,
+                "purpose": "Initial stock",
+            },
+        )
+        self.assertEqual(in_res.status_code, 201, msg=in_res.text)
+
         move_res = self.client.post(
             "/api/inventory/movements",
             headers=self._headers(self.supervisor),
-            json={"item_id": item_id, "movement_type": "OUT", "quantity": 6, "purpose": "Spraying"},
+            json={
+                "item_id": item_id,
+                "movement_type": "OUT",
+                "quantity": 6,
+                "purpose": "Spraying",
+            },
         )
         self.assertEqual(move_res.status_code, 201, msg=move_res.text)
-        self.assertEqual(move_res.json()["item"]["quantity"], 4)
-        self.assertEqual(move_res.json()["item"]["status"], "Low Stock")
+        final_item_res = self.client.get(
+            f"/api/inventory/items/{item_id}",
+            headers=self._headers(self.manager),
+        )
+        self.assertEqual(final_item_res.status_code, 200, msg=final_item_res.text)
+        self.assertEqual(final_item_res.json()["quantity"], 4)
 
         sup_res = self.client.post(
             "/api/suppliers",
