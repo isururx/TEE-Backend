@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime, timedelta
 from secrets import randbelow, token_urlsafe
 from typing import Optional
@@ -261,6 +262,9 @@ async def login(
     }
 
 
+EMAIL_DOMAIN_PATTERN = re.compile(r"^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$")
+
+
 @router.post("/register")
 async def register(
     data: RegisterRequest,
@@ -269,8 +273,13 @@ async def register(
 ):
     username = data.username.strip()
     email = data.email.strip().lower()
-    if not username or not email or "@" not in email:
-        raise HTTPException(status_code=400, detail="Valid username and email are required")
+    if not username:
+        raise HTTPException(status_code=400, detail="Valid username is required")
+    if not email or not EMAIL_DOMAIN_PATTERN.match(email):
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid email address with a domain (e.g., name@example.com)",
+        )
 
     if db.query(User).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=400, detail="An account with this email already exists")
