@@ -149,16 +149,30 @@ def get_yield_productivity_report(
     for record in valid_current_rows:
         totals[record.block_id] += float(record.quantity_kg)
 
-    block_results = [
-        {
+    block_results = []
+    for block in blocks:
+        area = float(block.area) if block.area is not None else None
+        harvested_quantity = round(totals.get(block.id, 0.0), 2)
+
+        valid_area = (
+            area is not None
+            and math.isfinite(area)
+            and area > 0
+        )
+
+        yield_per_hectare = (
+            round(harvested_quantity / area, 2)
+            if valid_area
+            else None
+        )
+
+        block_results.append({
             "block_id": block.id,
-            "harvested_quantity_kg": round(totals.get(block.id, 0.0), 2),
-            "block_area": float(block.area) if block.area is not None else None,
-            "area_unit": None,
-            "yield_per_hectare": None,
-        }
-        for block in blocks
-    ]
+            "harvested_quantity_kg": harvested_quantity,
+            "block_area": area,
+            "area_unit": "ha",
+            "yield_per_hectare": yield_per_hectare,
+        })
     has_recorded_harvest = any(item["harvested_quantity_kg"] > 0 for item in block_results)
     highest = (
         max(block_results, key=lambda item: item["harvested_quantity_kg"])
