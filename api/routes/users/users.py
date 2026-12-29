@@ -20,7 +20,9 @@ from app.api.dependencies.auth import (
 from app.core.password import hash_password, verify_password
 from app.core.validators import (
     validate_address,
+    validate_dob,
     validate_email_format,
+    validate_person_name,
     validate_phone,
     validate_username,
 )
@@ -606,8 +608,9 @@ def complete_user_profile(
     if role_norm in {"worker", "field worker"}:
         nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
         address_str = validate_address(data.address, required=True)
-        full_name_str = (data.full_name or "").strip() or user.name
-        if not nic_digits or not data.dob:
+        full_name_str = validate_person_name(data.full_name, "Full name", required=True)
+        validated_dob = validate_dob(data.dob, required=True, min_age=16)
+        if not nic_digits:
             raise HTTPException(
                 status_code=400,
                 detail="Full name, NIC, date of birth, and address are required for Field Workers",
@@ -615,7 +618,7 @@ def complete_user_profile(
         if worker:
             worker.name = full_name_str
             worker.NIC = int(nic_digits)
-            worker.dob = data.dob
+            worker.dob = validated_dob
             worker.address = address_str
             worker.phone_num = int(phone_digits)
             worker.password = user.password
@@ -624,7 +627,7 @@ def complete_user_profile(
                 id=user.id,
                 name=full_name_str,
                 NIC=int(nic_digits),
-                dob=data.dob,
+                dob=validated_dob,
                 address=address_str,
                 email=user.email,
                 phone_num=int(phone_digits),

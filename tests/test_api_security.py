@@ -547,6 +547,37 @@ class ApiSecurityTestCase(unittest.TestCase):
         self.assertEqual(res_second_lock.headers.get("retry-after"), "180")
         auth_routes.otp_lockout_store.pop(self.worker.id, None)
 
+    def test_register_rejects_invalid_names_email_and_underage_or_future_dob(self):
+        base = {
+            "username": "valid_user_9",
+            "email": "valid_user9@tee.lk",
+            "password": "Password123",
+            "first_name": "Kamal",
+            "last_name": "Perera",
+            "nic": "200012345678",
+            "address": "Block B Quarters",
+            "dob": "2000-05-15",
+            "phone_num": "0771234567",
+            "role": "Worker",
+        }
+        # Numbers in first_name
+        r1 = self.client.post("/api/auth/register", json={**base, "first_name": "Kamal123"})
+        self.assertEqual(r1.status_code, 400)
+
+        # Numbers-only email local part
+        r2 = self.client.post("/api/auth/register", json={**base, "email": "123@gmail.com"})
+        self.assertEqual(r2.status_code, 400)
+
+        # Future DOB
+        r3 = self.client.post("/api/auth/register", json={**base, "dob": "2030-01-01"})
+        self.assertEqual(r3.status_code, 400)
+
+        # Under-16 DOB
+        from datetime import date
+        underage = date.today().replace(year=date.today().year - 10).isoformat()
+        r4 = self.client.post("/api/auth/register", json={**base, "dob": underage})
+        self.assertEqual(r4.status_code, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

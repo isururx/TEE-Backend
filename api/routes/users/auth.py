@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_user, normalize_role
 from app.core.password import hash_password, needs_rehash, verify_password
-from app.core.validators import validate_address, validate_email_format, validate_phone, validate_username
+from app.core.validators import (
+    validate_address,
+    validate_dob,
+    validate_email_format,
+    validate_person_name,
+    validate_phone,
+    validate_username,
+)
 from app.core.security import ALGORITHM, SECRET_KEY, create_access_token
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
@@ -341,6 +348,12 @@ async def register(
 ):
     username = validate_username(data.username, "Username")
     email = validate_email_format(data.email)
+    if data.first_name:
+        validate_person_name(data.first_name, "First name", required=False)
+    if data.last_name:
+        validate_person_name(data.last_name, "Last name", required=False)
+    if data.dob is not None:
+        validate_dob(data.dob, required=False, min_age=16)
     if data.phone_num:
         validate_phone(data.phone_num, required=False)
     if data.address:
