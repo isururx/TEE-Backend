@@ -287,6 +287,8 @@ def update_user_profile(
     phone_val = data.phone_num if data.phone_num is not None else data.phone
     if phone_val is not None:
         user.phone_num = phone_val.strip()
+    if data.address is not None:
+        user.address = data.address.strip() or None
     if data.role is not None and data.role.strip():
         user.role = data.role.strip()
 
