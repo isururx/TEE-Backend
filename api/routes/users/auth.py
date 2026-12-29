@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import get_current_user, normalize_role
 from app.core.password import hash_password, needs_rehash, verify_password
+from app.core.validators import validate_address, validate_email_format, validate_phone, validate_username
 from app.core.security import ALGORITHM, SECRET_KEY, create_access_token
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
@@ -291,15 +292,12 @@ async def register(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    username = data.username.strip()
-    email = data.email.strip().lower()
-    if not username:
-        raise HTTPException(status_code=400, detail="Valid username is required")
-    if not email or not EMAIL_DOMAIN_PATTERN.match(email):
-        raise HTTPException(
-            status_code=400,
-            detail="Please enter a valid email address with a domain (e.g., name@example.com)",
-        )
+    username = validate_username(data.username, "Username")
+    email = validate_email_format(data.email)
+    if data.phone_num:
+        validate_phone(data.phone_num, required=False)
+    if data.address:
+        validate_address(data.address, required=False)
 
     if db.query(User).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=400, detail="An account with this email already exists")

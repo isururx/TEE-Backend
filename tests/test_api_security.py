@@ -466,6 +466,41 @@ class ApiSecurityTestCase(unittest.TestCase):
         self.assertIsNotNone(worker_row)
         self.assertEqual(worker_row.NIC, 199912345678)
 
+    def test_profile_and_user_validation_rules(self):
+        headers = self._headers(self.worker)
+        # Numbers-only username rejected
+        res_num_user = self.client.put(
+            f"/api/users/{self.worker.id}",
+            headers=headers,
+            json={"name": "123", "email": "worker@tee.lk", "phone_num": "0771234567", "address": "Block A"},
+        )
+        self.assertEqual(res_num_user.status_code, 400)
+
+        # Numbers-only address rejected
+        res_num_addr = self.client.put(
+            f"/api/users/{self.worker.id}",
+            headers=headers,
+            json={"name": "_worker_1", "email": "worker@tee.lk", "phone_num": "0771234567", "address": "123,345"},
+        )
+        self.assertEqual(res_num_addr.status_code, 400)
+
+        # Duplicate username rejected
+        res_dup_user = self.client.put(
+            f"/api/users/{self.worker.id}",
+            headers=headers,
+            json={"name": "supervisor", "email": "worker@tee.lk", "phone_num": "0771234567", "address": "Block A"},
+        )
+        self.assertEqual(res_dup_user.status_code, 400)
+
+        # Valid identifier-style username and letter-containing address accepted
+        res_ok = self.client.put(
+            f"/api/users/{self.worker.id}",
+            headers=headers,
+            json={"name": "_worker_1", "email": "worker@tee.lk", "phone_num": "0771234567", "address": "Block 4, Estate Rd"},
+        )
+        self.assertEqual(res_ok.status_code, 200, msg=res_ok.text)
+        self.assertEqual(res_ok.json()["name"], "_worker_1")
+
 
 if __name__ == "__main__":
     unittest.main()

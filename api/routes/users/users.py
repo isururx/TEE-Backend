@@ -18,6 +18,12 @@ from app.api.dependencies.auth import (
     require_self_or_roles,
 )
 from app.core.password import hash_password, verify_password
+from app.core.validators import (
+    validate_address,
+    validate_email_format,
+    validate_phone,
+    validate_username,
+)
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
 from app.db.models.user import (
@@ -199,8 +205,9 @@ def create_user_by_admin(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(ADMIN_ROLES)),
 ):
-    name = data.name.strip()
-    email = data.email.strip().lower()
+    name = validate_username(data.name, "Username")
+    email = validate_email_format(data.email)
+    phone_str = validate_phone(data.phone_num, required=False)
     if db.query(User).filter(User.email.ilike(email)).first():
         raise HTTPException(status_code=400, detail="An account with this email already exists")
     if db.query(User).filter(User.name == name).first():
@@ -210,7 +217,7 @@ def create_user_by_admin(
     new_user = User(
         name=name,
         email=email,
-        phone_num=(data.phone_num or "").strip() or None,
+        phone_num=phone_str or None,
         password=hash_password(data.password),
         role=data.role.strip() or "Worker",
         status=_normalize_user_status(data.status, USER_STATUS_ACTIVE),
@@ -238,8 +245,13 @@ def bulk_create_users(
     errors = []
 
     for idx, item in enumerate(data.users, start=1):
-        name = item.name.strip()
-        email = item.email.strip().lower()
+        try:
+            name = validate_username(item.name, "Username")
+            email = validate_email_format(item.email)
+            phone_str = validate_phone(item.phone_num, required=False)
+        except HTTPException as exc:
+            errors.append({"row": idx, "email": (item.email or "").strip(), "error": exc.detail})
+            continue
         if db.query(User).filter(User.email.ilike(email)).first():
             errors.append({"row": idx, "email": email, "error": "Email already exists"})
             continue
@@ -250,7 +262,7 @@ def bulk_create_users(
         new_user = User(
             name=name,
             email=email,
-            phone_num=(item.phone_num or "").strip() or None,
+            phone_num=phone_str or None,
             password=hash_password(item.password),
             role=item.role.strip() or "Worker",
             status=_normalize_user_status(item.status, USER_STATUS_ACTIVE),
@@ -319,33 +331,47 @@ def update_user_profile(
         raise HTTPException(status_code=404, detail="User not found")
 
     changed_fields: list[str] = []
-    if data.name is not None and data.name.strip() and data.name.strip() != user.name:
-        user.name = data.name.strip()
-        changed_fields.append(f"Username: {user.name}")
-    if data.email is not None and data.email.strip() and data.email.strip() != user.email:
-        user.email = data.email.strip()
-        changed_fields.append(f"Email: {user.email}")
+    if data.name is not None and data.name.strip():
+        new_name = validate_username(data.name, "Username")
+        if db.query(User).filter(User.name == new_name, User.id != user_id).first():
+            raise HTTPException(status_code=400, detail="This username is already taken")
+        if new_name != user.name:
+            user.name = new_name
+            changed_fields.append(f"Username: {user.name}")
+    if data.email is not None and data.email.strip():
+        new_email = validate_email_format(data.email)
+        if db.query(User).filter(User.email.ilike(new_email), User.id != user_id).first():
+            raise HTTPException(status_code=400, detail="An account with this email already exists")
+        if new_email.lower() != (user.email or "").lower():
+            user.email = new_email
+            changed_fields.append(f"Email: {user.email}")
     phone_val = data.phone_num if data.phone_num is not None else data.phone
-    if phone_val is not None and phone_val.strip() != (user.phone_num or ""):
-        user.phone_num = phone_val.strip()
-        changed_fields.append(f"Phone: {user.phone_num or 'cleared'}")
-    if data.address is not None and (data.address.strip() or None) != (getattr(user, "address", None) or None):
-        user.address = data.address.strip() or None
-        changed_fields.append(f"Address: {user.address or 'cleared'}")
-    if data.role is not None and data.role.strip() and data.role.strip() != user.role:
-        user.role = data.role.strip()
-        changed_fields.append(f"Role: {user.role}")
+    if phone_val is not None:
+        validated_phone = validate_phone(phone_val, required=False) or None
+        if validated_phone != (user.phone_num or None):
+            user.phone_num = validated_phone
+            changed_fields.append(f"Phone: {user.phone_num or 'cleared'}")
+    if data.address is not None:
+        validated_address = validate_address(data.address, required=False) or None
+        if validated_address != (getattr(user, "address", None) or None):
+            user.address = validated_address
+            changed_fields.append(f"Address: {user.address or 'cleared'}")
+    if data.role is not None and data.role.strip():
+        new_role = data.role.strip()
+        if new_role != user.role:
+            user.role = new_role
+            changed_fields.append(f"Role: {user.role}")
 
     worker = db.query(Worker).filter(Worker.id == user_id).first()
     if worker:
         if data.name is not None and data.name.strip():
-            worker.name = data.name.strip()
+            worker.name = user.name
         if data.email is not None and data.email.strip():
-            worker.email = data.email.strip()
+            worker.email = user.email
         if data.address is not None:
-            worker.address = data.address.strip()
+            worker.address = user.address or ""
         if phone_val is not None:
-            digits = "".join(ch for ch in phone_val if ch.isdigit())
+            digits = "".join(ch for ch in (user.phone_num or "") if ch.isdigit())
             if digits:
                 worker.phone_num = int(digits)
 
@@ -565,11 +591,8 @@ def complete_user_profile(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    phone_str = data.phone_num.strip()
+    phone_str = validate_phone(data.phone_num, required=True)
     phone_digits = "".join(ch for ch in phone_str if ch.isdigit())
-    if len(phone_digits) < 7:
-        raise HTTPException(status_code=400, detail="Valid phone number is required")
-
     user.phone_num = phone_str
 
     if data.new_password:
@@ -582,9 +605,9 @@ def complete_user_profile(
 
     if role_norm in {"worker", "field worker"}:
         nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
-        address_str = (data.address or "").strip()
+        address_str = validate_address(data.address, required=True)
         full_name_str = (data.full_name or "").strip() or user.name
-        if not nic_digits or not data.dob or not address_str:
+        if not nic_digits or not data.dob:
             raise HTTPException(
                 status_code=400,
                 detail="Full name, NIC, date of birth, and address are required for Field Workers",
