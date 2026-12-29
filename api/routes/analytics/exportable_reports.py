@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies.auth import OPERATIONS_ROLES, require_roles
 from app.db.database import get_db
+from app.db.models.activity_log import ActivityLog
 from app.db.models.user import User
 from app.services.analytics.exportable_reports_service import generate_analytics_export
 
@@ -63,6 +64,15 @@ def export_analytics_report(
         raise HTTPException(status_code=404, detail=str(exc))
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc))
+
+    db.add(
+        ActivityLog(
+            user_id=current_user.id,
+            action="Exported Report",
+            details=f"Exported {report_type} report ({export_format.upper()}) by {current_user.name}",
+        )
+    )
+    db.commit()
 
     return Response(
         content=content,
