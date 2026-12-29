@@ -501,6 +501,52 @@ class ApiSecurityTestCase(unittest.TestCase):
         self.assertEqual(res_ok.status_code, 200, msg=res_ok.text)
         self.assertEqual(res_ok.json()["name"], "_worker_1")
 
+    def test_verify_2fa_5_attempts_and_escalating_lockout(self):
+        from datetime import datetime, timedelta
+        auth_routes.otp_lockout_store.pop(self.worker.id, None)
+        auth_routes.otp_store[self.worker.id] = {
+            "otp": "654321",
+            "expires_at": datetime.utcnow() + timedelta(minutes=5),
+            "attempts": 0,
+        }
+
+        for i in range(1, 5):
+            res = self.client.post(
+                "/api/auth/verify-2fa",
+                json={"user_id": self.worker.id, "otp": "000000"},
+            )
+            self.assertEqual(res.status_code, 401)
+            if i == 4:
+                self.assertIn("1 attempt remaining", res.json()["detail"])
+
+        # 5th wrong attempt triggers 60s lockout
+        res5 = self.client.post(
+            "/api/auth/verify-2fa",
+            json={"user_id": self.worker.id, "otp": "000000"},
+        )
+        self.assertEqual(res5.status_code, 429)
+        self.assertEqual(res5.headers.get("retry-after"), "60")
+
+        # Simulate lockout expired, then 5 more wrong attempts -> escalates to 180s
+        auth_routes.otp_lockout_store[self.worker.id]["locked_until"] = datetime.utcnow() - timedelta(seconds=1)
+        auth_routes.otp_store[self.worker.id] = {
+            "otp": "654321",
+            "expires_at": datetime.utcnow() + timedelta(minutes=5),
+            "attempts": 0,
+        }
+        for _ in range(4):
+            self.assertEqual(
+                self.client.post("/api/auth/verify-2fa", json={"user_id": self.worker.id, "otp": "000000"}).status_code,
+                401,
+            )
+        res_second_lock = self.client.post(
+            "/api/auth/verify-2fa",
+            json={"user_id": self.worker.id, "otp": "000000"},
+        )
+        self.assertEqual(res_second_lock.status_code, 429)
+        self.assertEqual(res_second_lock.headers.get("retry-after"), "180")
+        auth_routes.otp_lockout_store.pop(self.worker.id, None)
+
 
 if __name__ == "__main__":
     unittest.main()

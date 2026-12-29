@@ -37,6 +37,7 @@ router = APIRouter()
 
 # Temporary in-memory stores. For multi-instance deployments, move these to Redis.
 otp_store = {}
+otp_lockout_store = {}
 challenge_store = {}
 reset_otp_store = {}
 password_reset_tokens = {}
@@ -46,6 +47,24 @@ RESET_OTP_EXPIRY_MINUTES = 5
 RESET_TOKEN_EXPIRY_MINUTES = 10
 RESET_OTP_MAX_ATTEMPTS = 5
 RESET_OTP_RESEND_SECONDS = 60
+OTP_BASE_LOCKOUT_SECONDS = 60
+OTP_MAX_LOCKOUT_SECONDS = 1800
+
+
+def _check_otp_lockout(user_id: int) -> None:
+    """Raise 429 with Retry-After if the user is in an active OTP lockout window."""
+    entry = otp_lockout_store.get(user_id)
+    if not entry:
+        return
+    locked_until = entry.get("locked_until")
+    now = datetime.utcnow()
+    if locked_until and now < locked_until:
+        remaining = max(1, int((locked_until - now).total_seconds()))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many incorrect OTP attempts. Please wait {remaining} seconds before trying again.",
+            headers={"Retry-After": str(remaining)},
+        )
 
 # Existing password-reset flow retained for compatibility. It should also be
 # moved to persistent storage before horizontal scaling.
@@ -115,6 +134,10 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    _check_otp_lockout(user.id)
+
+    _check_otp_lockout(user.id)
+
     stored_otp = otp_store.get(user.id)
     if not stored_otp:
         raise HTTPException(status_code=401, detail="No active verification code")
@@ -125,17 +148,38 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
             challenge_store.pop(data.challenge_id, None)
         raise HTTPException(status_code=401, detail="Verification code has expired")
 
-    stored_otp["attempts"] = stored_otp.get("attempts", 0) + 1
-    if stored_otp["attempts"] > RESET_OTP_MAX_ATTEMPTS:
-        otp_store.pop(user.id, None)
-        if data.challenge_id:
-            challenge_store.pop(data.challenge_id, None)
-        raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please log in again.")
-
     if data.otp != stored_otp["otp"]:
-        raise HTTPException(status_code=401, detail="Invalid verification code")
+        attempts = stored_otp.get("attempts", 0) + 1
+        stored_otp["attempts"] = attempts
+        remaining_attempts = RESET_OTP_MAX_ATTEMPTS - attempts
+        if remaining_attempts <= 0:
+            otp_store.pop(user.id, None)
+            if data.challenge_id:
+                challenge_store.pop(data.challenge_id, None)
+            prev_count = otp_lockout_store.get(user.id, {}).get("lockout_count", 0)
+            lockout_count = prev_count + 1
+            wait_seconds = min(OTP_MAX_LOCKOUT_SECONDS, OTP_BASE_LOCKOUT_SECONDS * (3 ** (lockout_count - 1)))
+            otp_lockout_store[user.id] = {
+                "lockout_count": lockout_count,
+                "locked_until": datetime.utcnow() + timedelta(seconds=wait_seconds),
+            }
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many incorrect OTP attempts. Please wait {wait_seconds} seconds before trying again.",
+                headers={"Retry-After": str(wait_seconds)},
+            )
+        if remaining_attempts == 1:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid verification code. Warning: Only 1 attempt remaining before temporary lockout.",
+            )
+        raise HTTPException(
+            status_code=401,
+            detail=f"Invalid verification code. {remaining_attempts} attempts remaining.",
+        )
 
     otp_store.pop(user.id, None)
+    otp_lockout_store.pop(user.id, None)
     if data.challenge_id:
         challenge_store.pop(data.challenge_id, None)
     access_token = create_access_token(user_id=user.id, role=user.role)
@@ -217,10 +261,13 @@ async def login(
             worker.password = upgraded_hash
         db.commit()
 
+    _check_otp_lockout(user.id)
+
     otp = f"{randbelow(1000000):06d}"
     otp_store[user.id] = {
         "otp": otp,
         "expires_at": datetime.utcnow() + timedelta(minutes=5),
+        "attempts": 0,
     }
 
     print(f"[TEE OTP] Login OTP (email) for user {user.name}: {otp}", flush=True)
@@ -504,6 +551,8 @@ async def resend_otp(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    _check_otp_lockout(user.id)
+
     method = (data.method or "email").lower()
     if method not in ("email", "sms"):
         raise HTTPException(status_code=400, detail="Unsupported verification method")
@@ -515,10 +564,13 @@ async def resend_otp(
     if method == "sms" and not phone:
         raise HTTPException(status_code=400, detail="User phone number is not configured")
 
+    _check_otp_lockout(user.id)
+
     otp = f"{randbelow(1000000):06d}"
     otp_store[user.id] = {
         "otp": otp,
         "expires_at": datetime.utcnow() + timedelta(minutes=5),
+        "attempts": 0,
     }
     print(f"[TEE OTP] Resend OTP ({method}) for user {user.name}: {otp}", flush=True)
 
