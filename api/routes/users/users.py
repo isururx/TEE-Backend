@@ -524,6 +524,35 @@ async def upload_profile_avatar(
     return _serialize_user_profile(user, worker)
 
 
+@router.delete("/{user_id}/avatar")
+def delete_profile_avatar(
+    user_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    require_self_or_roles(user_id, current_user, ADMIN_ROLES)
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    existing_path = getattr(user, "profile_image", None)
+    if existing_path and existing_path.startswith("/uploads/avatars/"):
+        filename = Path(existing_path).name
+        target = (AVATAR_DIR / filename).resolve()
+        try:
+            if target.parent == AVATAR_DIR.resolve() and target.is_file():
+                target.unlink()
+        except OSError:
+            pass
+
+    user.profile_image = None
+    _log_activity(db, current_user.id, "Profile Updated", f"Removed profile image for {user.name}")
+    db.commit()
+    db.refresh(user)
+    worker = db.query(Worker).filter(Worker.id == user_id).first()
+    return _serialize_user_profile(user, worker)
+
+
 @router.post("/{user_id}/complete-profile")
 def complete_user_profile(
     user_id: int,
