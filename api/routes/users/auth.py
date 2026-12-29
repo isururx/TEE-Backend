@@ -621,6 +621,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
         "email": current_user.email,
         "role": current_user.role,
         "status": current_user.status,
+        "profile_image": getattr(current_user, "profile_image", None),
     }
 
 
