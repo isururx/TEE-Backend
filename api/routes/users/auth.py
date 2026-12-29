@@ -124,6 +124,13 @@ async def verify_2fa(data: Verify2FARequest, db: Session = Depends(get_db)):
             challenge_store.pop(data.challenge_id, None)
         raise HTTPException(status_code=401, detail="Verification code has expired")
 
+    stored_otp["attempts"] = stored_otp.get("attempts", 0) + 1
+    if stored_otp["attempts"] > RESET_OTP_MAX_ATTEMPTS:
+        otp_store.pop(user.id, None)
+        if data.challenge_id:
+            challenge_store.pop(data.challenge_id, None)
+        raise HTTPException(status_code=429, detail="Too many incorrect attempts. Please log in again.")
+
     if data.otp != stored_otp["otp"]:
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
