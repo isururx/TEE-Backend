@@ -386,8 +386,8 @@ def change_password(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if current_user.id == user_id:
-        if not data.current_password or not verify_password(data.current_password, user.password):
+    if current_user.id == user_id and data.current_password:
+        if not verify_password(data.current_password, user.password):
             raise HTTPException(status_code=400, detail="Current password is incorrect")
 
     if verify_password(data.new_password, user.password):
