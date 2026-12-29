@@ -30,7 +30,11 @@ from app.db.models.user import (
 )
 from app.db.models.worker import Worker
 from app.schemas.user import UserResponse
-from app.services.email_service import send_welcome_credentials_email
+from app.services.email_service import (
+    send_account_status_email,
+    send_profile_updated_email,
+    send_welcome_credentials_email,
+)
 from app.services.worker_service import _sync_sequence
 
 
@@ -108,9 +112,25 @@ def _normalize_user_status(raw_status: Optional[str], default: str = USER_STATUS
     return normalized
 
 
+def _format_joined_and_tenure(created_at) -> tuple[str, str]:
+    """Return formatted joined month/year and human-readable tenure."""
+    if not created_at:
+        return "—", "—"
+    joined_str = created_at.strftime("%b %Y")
+    days = max(0, (datetime.utcnow() - created_at).days)
+    if days < 30:
+        return joined_str, "< 1 month"
+    months = days // 30
+    if months < 12:
+        return joined_str, f"{months} month" if months == 1 else f"{months} months"
+    years = days // 365
+    return joined_str, f"{years} year" if years == 1 else f"{years} years"
+
+
 def _serialize_user_profile(user: User, worker: Optional[Worker]) -> dict:
     user_status = (getattr(user, "status", USER_STATUS_ACTIVE) or USER_STATUS_ACTIVE).strip().lower()
     user_dob = worker.dob if worker and worker.dob else getattr(user, "dob", None)
+    joined_str, tenure_str = _format_joined_and_tenure(getattr(user, "created_at", None))
     return {
         "id": user.id,
         "name": user.name,
@@ -125,6 +145,8 @@ def _serialize_user_profile(user: User, worker: Optional[Worker]) -> dict:
         "dob": user_dob.isoformat() if user_dob else None,
         "address": worker.address if worker else (getattr(user, "address", None) or ""),
         "employeeId": f"W-{user.id}" if (user.role or "").lower() == "worker" else f"USR-{user.id:03d}",
+        "joined": joined_str,
+        "tenure": tenure_str,
         "assigned_block": worker.assigned_block if worker else None,
         "profile_image": getattr(user, "profile_image", None),
     }
@@ -262,10 +284,26 @@ def get_user_profile(
     return _serialize_user_profile(user, worker)
 
 
+def _send_profile_updated_email_bg(
+    recipient_email: str,
+    username: str,
+    changed_fields: list[str],
+) -> None:
+    try:
+        send_profile_updated_email(
+            recipient_email=recipient_email,
+            username=username,
+            changed_fields=changed_fields,
+        )
+    except Exception as exc:
+        print(f"Profile updated email error for {recipient_email}: {exc!r}")
+
+
 @router.put("/{user_id}")
 def update_user_profile(
     user_id: int,
     data: UserProfileUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -280,17 +318,23 @@ def update_user_profile(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    if data.name is not None and data.name.strip():
+    changed_fields: list[str] = []
+    if data.name is not None and data.name.strip() and data.name.strip() != user.name:
         user.name = data.name.strip()
-    if data.email is not None and data.email.strip():
+        changed_fields.append(f"Username: {user.name}")
+    if data.email is not None and data.email.strip() and data.email.strip() != user.email:
         user.email = data.email.strip()
+        changed_fields.append(f"Email: {user.email}")
     phone_val = data.phone_num if data.phone_num is not None else data.phone
-    if phone_val is not None:
+    if phone_val is not None and phone_val.strip() != (user.phone_num or ""):
         user.phone_num = phone_val.strip()
-    if data.address is not None:
+        changed_fields.append(f"Phone: {user.phone_num or 'cleared'}")
+    if data.address is not None and (data.address.strip() or None) != (getattr(user, "address", None) or None):
         user.address = data.address.strip() or None
-    if data.role is not None and data.role.strip():
+        changed_fields.append(f"Address: {user.address or 'cleared'}")
+    if data.role is not None and data.role.strip() and data.role.strip() != user.role:
         user.role = data.role.strip()
+        changed_fields.append(f"Role: {user.role}")
 
     worker = db.query(Worker).filter(Worker.id == user_id).first()
     if worker:
@@ -305,11 +349,23 @@ def update_user_profile(
             if digits:
                 worker.phone_num = int(digits)
 
-    _log_activity(db, user.id, "Profile Updated", f"Updated profile details for {user.name}")
+    details_msg = (
+        f"Updated profile for {user.name}: {', '.join(changed_fields)}"
+        if changed_fields
+        else f"Updated profile details for {user.name}"
+    )
+    _log_activity(db, current_user.id, "Profile Updated", details_msg)
     db.commit()
     db.refresh(user)
     if worker:
         db.refresh(worker)
+    if current_user.id != user.id and changed_fields and user.email:
+        background_tasks.add_task(
+            _send_profile_updated_email_bg,
+            user.email,
+            user.name,
+            changed_fields,
+        )
     return _serialize_user_profile(user, worker)
 
 
@@ -332,10 +388,28 @@ def update_user_role(
     return _serialize_user_profile(user, worker)
 
 
+def _send_account_status_email_bg(
+    recipient_email: str,
+    username: str,
+    approved: bool,
+    role: str,
+) -> None:
+    try:
+        send_account_status_email(
+            recipient_email=recipient_email,
+            username=username,
+            approved=approved,
+            role=role,
+        )
+    except Exception as exc:
+        print(f"Account status email error for {recipient_email}: {exc!r}")
+
+
 @router.patch("/{user_id}/status")
 def update_user_status(
     user_id: int,
     data: UserStatusUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles(ADMIN_ROLES)),
 ):
@@ -370,6 +444,20 @@ def update_user_status(
     _log_activity(db, current_user.id, action_label, f"Set {user.name} status to {new_status}")
     db.commit()
     db.refresh(user)
+
+    if current_status == USER_STATUS_PENDING and user.email and new_status in (
+        USER_STATUS_ACTIVE,
+        USER_STATUS_DEACTIVATED,
+        USER_STATUS_HOLD,
+    ):
+        background_tasks.add_task(
+            _send_account_status_email_bg,
+            user.email,
+            user.name,
+            new_status == USER_STATUS_ACTIVE,
+            user.role or "Worker",
+        )
+
     worker = db.query(Worker).filter(Worker.id == user_id).first()
     return _serialize_user_profile(user, worker)
 
@@ -399,7 +487,7 @@ def change_password(
     if worker:
         worker.password = new_hash
 
-    _log_activity(db, current_user.id, "Password Changed", f"Password updated for {user.name}")
+    _log_activity(db, current_user.id, "Profile Updated", f"Password changed for {user.name}")
     db.commit()
     return {"success": True, "message": "Password updated successfully"}
 
