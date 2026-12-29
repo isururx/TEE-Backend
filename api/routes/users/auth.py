@@ -182,6 +182,8 @@ async def login(
         .first()
     )
     if not user:
+        db.add(ActivityLog(user_id=None, action="Login Failed", details=f"Failed login attempt for unknown user: {data.username}"))
+        db.commit()
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
     if not verify_password(data.password, user.password):
@@ -446,6 +448,14 @@ async def verify_registration_otp(
     )
     db.add(new_user)
     db.flush()
+
+    db.add(
+        ActivityLog(
+            user_id=new_user.id,
+            action="User Registered",
+            details=f"Self-registered account for {new_user.name} ({selected_role})",
+        )
+    )
 
     if selected_role == "Worker" and payload["nic_digits"] and payload["dob"] and payload["address"] and payload["phone_digits"]:
         db.add(
