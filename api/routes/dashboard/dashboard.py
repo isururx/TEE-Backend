@@ -76,6 +76,27 @@ def get_admin_dashboard(
         .scalar()
         or 0
     )
+    pending_user_rows = (
+        db.query(User)
+        .filter(User.status == "pending")
+        .order_by(User.id.desc())
+        .limit(10)
+        .all()
+    )
+    pending_users = [
+        {
+            "id": u.id,
+            "name": u.name,
+            "full_name": " ".join(
+                part for part in [u.first_name or "", u.last_name or ""] if part
+            )
+            or u.name,
+            "email": u.email,
+            "role": u.role,
+            "phone_num": u.phone_num,
+        }
+        for u in pending_user_rows
+    ]
     total_blocks = db.query(func.count(PlantationBlock.id)).scalar() or 0
 
     logs = (
@@ -103,6 +124,7 @@ def get_admin_dashboard(
         "supervisors": supervisors,
         "field_workers": field_workers,
         "pending_approvals": pending_approvals,
+        "pending_users": pending_users,
         "total_blocks": total_blocks,
         "recent_logs": recent_logs,
     }
