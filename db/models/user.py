@@ -1,4 +1,5 @@
-from sqlalchemy import Column, Date, Integer, String
+from datetime import datetime
+from sqlalchemy import Column, Date, DateTime, Integer, String
 from app.db.database import Base
 
 USER_STATUS_ACTIVE = "active"
@@ -30,3 +31,4 @@ class User(Base):
     dob = Column(Date, nullable=True)
     address = Column(String, nullable=True)
     profile_image = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
