@@ -61,6 +61,7 @@ def ensure_schema_updates():
         init_db()
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_image VARCHAR"))
+            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS nic VARCHAR"))
             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS dob DATE"))
@@ -109,4 +110,4 @@ def ensure_schema_updates():
                 conn.execute(text("ALTER TABLE users ALTER COLUMN status SET NOT NULL"))
     except Exception:
         pass
-
+
