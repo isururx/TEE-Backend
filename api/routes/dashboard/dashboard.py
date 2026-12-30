@@ -365,6 +365,59 @@ def get_supervisor_dashboard(
     total_workers = len(workers_rows)
     attendance_pct = round((present_today / total_workers) * 100) if total_workers > 0 else 0
 
+    now_utc = datetime.utcnow()
+    start_at = datetime.combine(resolved_start, time.min)
+    end_exclusive = datetime.combine(resolved_end + timedelta(days=1), time.min)
+
+    # Block-scoped tasks
+    all_task_meta = []
+    tasks_rows = []
+    if scoped_block_ids:
+        all_task_meta = (
+            db.query(Task.status, Task.deadline)
+            .filter(Task.plantation_block_id.in_(scoped_block_ids))
+            .all()
+        )
+        tasks_rows = (
+            db.query(Task)
+            .filter(Task.plantation_block_id.in_(scoped_block_ids))
+            .order_by(Task.created_at.desc())
+            .limit(20)
+            .all()
+        )
+    task_summary, assigned_tasks = _build_task_summary_and_list(all_task_meta, tasks_rows, now_utc)
+
+    # Block-scoped disease alerts within the selected date range
+    disease_alerts = []
+    disease_count_by_block = {}
+    if scoped_block_ids:
+        detection_rows = (
+            db.query(DiseaseDetection, Disease.name)
+            .join(Disease, Disease.id == DiseaseDetection.disease_id)
+            .filter(
+                DiseaseDetection.block_id.in_(scoped_block_ids),
+                DiseaseDetection.timestamp >= start_at,
+                DiseaseDetection.timestamp < end_exclusive,
+            )
+            .order_by(DiseaseDetection.timestamp.desc())
+            .limit(30)
+            .all()
+        )
+        for det, disease_name in detection_rows:
+            is_healthy = "healthy" in (disease_name or "").lower()
+            if not is_healthy:
+                disease_count_by_block[det.block_id] = disease_count_by_block.get(det.block_id, 0) + 1
+                disease_alerts.append(
+                    {
+                        "id": det.id,
+                        "block_id": det.block_id,
+                        "block_label": f"Block {det.block_id}",
+                        "disease_name": disease_name,
+                        "confidence_score": round(float(det.confidence_score or 0), 2),
+                        "timestamp": det.timestamp.isoformat() if det.timestamp else None,
+                    }
+                )
+
     assigned_blocks = [
         {
             "id": b.id,
@@ -373,10 +426,62 @@ def get_supervisor_dashboard(
             "tea_variety": b.tea_variety or "Unspecified",
             "plant_date": b.plant_date.isoformat() if b.plant_date else None,
             "worker_count": worker_count_by_block.get(b.id, 0),
-            "disease_alert_count": 0,
-            "health_status": "Healthy",
+            "disease_alert_count": disease_count_by_block.get(b.id, 0),
+            "health_status": (
+                "Attention Needed"
+                if disease_count_by_block.get(b.id, 0) > 0
+                else ("Low Coverage" if worker_count_by_block.get(b.id, 0) < 2 else "Healthy")
+            ),
         }
         for b in assigned_block_rows
+    ]
+
+    # Block-scoped recent activities
+    recent_activities = []
+    if scoped_block_ids:
+        activity_rows = (
+            db.query(BlockActivityLog)
+            .filter(
+                BlockActivityLog.block_id.in_(scoped_block_ids),
+                BlockActivityLog.timestamp >= start_at,
+                BlockActivityLog.timestamp < end_exclusive,
+            )
+            .order_by(BlockActivityLog.timestamp.desc())
+            .limit(12)
+            .all()
+        )
+        for act in activity_rows:
+            recent_activities.append(
+                {
+                    "id": f"block-activity-{act.id}",
+                    "block_id": act.block_id,
+                    "block_label": f"Block {act.block_id}",
+                    "title": act.title,
+                    "operator": act.operator or "System",
+                    "timestamp": act.timestamp.isoformat() if act.timestamp else None,
+                }
+            )
+
+    # Read-only stock alerts (essential field supplies visibility, no supplier management)
+    low_stock_rows = (
+        db.query(InventoryItem)
+        .filter(InventoryItem.quantity <= InventoryItem.min_threshold)
+        .order_by(InventoryItem.quantity.asc(), InventoryItem.name.asc())
+        .all()
+    )
+    out_of_stock_count = sum(1 for item in low_stock_rows if (item.quantity or 0) <= 0)
+    low_stock_count = max(0, len(low_stock_rows) - out_of_stock_count)
+    inventory_alert_items = [
+        {
+            "id": item.id,
+            "name": item.name,
+            "category": item.category or "General",
+            "quantity": float(item.quantity or 0),
+            "min_threshold": float(item.min_threshold or 0),
+            "unit": item.unit or "units",
+            "severity": "Critical" if (item.quantity or 0) <= 0 else "Low Stock",
+        }
+        for item in low_stock_rows
     ]
 
     return {
@@ -394,6 +499,16 @@ def get_supervisor_dashboard(
             "absent_today": absent_today,
             "unmarked_today": unmarked_today,
             "attendance_percentage": attendance_pct,
+        },
+        "task_summary": task_summary,
+        "assigned_tasks": assigned_tasks,
+        "disease_alerts": disease_alerts,
+        "recent_activities": recent_activities,
+        "inventory_alerts": {
+            "total": len(low_stock_rows),
+            "out_of_stock_count": out_of_stock_count,
+            "low_stock_count": low_stock_count,
+            "items": inventory_alert_items,
         },
     }
 
