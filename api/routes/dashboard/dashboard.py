@@ -1,7 +1,7 @@
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -11,13 +11,16 @@ from app.api.dependencies.auth import (
     MANAGEMENT_ROLES,
     OPERATIONS_ROLES,
     get_current_user,
+    normalize_role,
     require_roles,
     require_self_or_roles,
 )
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
 from app.db.models.attendance import Attendance
+from app.db.models.block_activity_log import BlockActivityLog
 from app.db.models.detection import DiseaseDetection
+from app.db.models.disease import Disease
 from app.db.models.inventory_items import InventoryItem
 from app.db.models.plantation_block import PlantationBlock
 from app.db.models.supplier import Supplier
@@ -276,6 +279,122 @@ def get_operations_dashboard(
         "absent_today": absent_today,
         "total_workers": total_workers,
         "task_summary": task_summary,
+    }
+
+
+@router.get("/supervisor")
+def get_supervisor_dashboard(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(OPERATIONS_ROLES)),
+):
+    """Return block-scoped operational data strictly for the supervisor's assigned blocks."""
+    today = date.today()
+    resolved_end = end_date or today
+    resolved_start = start_date or (resolved_end - timedelta(days=29))
+    if resolved_start > resolved_end:
+        raise HTTPException(status_code=422, detail="Start date must be on or before end date.")
+
+    role = normalize_role(current_user.role)
+    blocks_query = db.query(PlantationBlock).order_by(PlantationBlock.id.asc())
+    if role == "supervisor":
+        blocks_query = blocks_query.filter(PlantationBlock.supervisor_id == current_user.id)
+    assigned_block_rows = blocks_query.all()
+    scoped_block_ids = [b.id for b in assigned_block_rows]
+
+    today_attendance_map = {}
+    workers_rows = []
+    if scoped_block_ids:
+        workers_rows = (
+            db.query(Worker, User.status)
+            .join(User, User.id == Worker.id)
+            .filter(Worker.assigned_block.in_(scoped_block_ids))
+            .order_by(Worker.name.asc(), Worker.id.asc())
+            .all()
+        )
+        worker_ids = [w.id for w, _ in workers_rows]
+        if worker_ids:
+            att_rows = (
+                db.query(Attendance)
+                .filter(Attendance.worker_id.in_(worker_ids), Attendance.Date == today)
+                .order_by(Attendance.id.asc())
+                .all()
+            )
+            for att in att_rows:
+                today_attendance_map[att.worker_id] = att
+
+    worker_count_by_block = {}
+    workers = []
+    present_today = 0
+    absent_today = 0
+    unmarked_today = 0
+    for worker, user_status in workers_rows:
+        if worker.assigned_block is not None:
+            worker_count_by_block[worker.assigned_block] = worker_count_by_block.get(worker.assigned_block, 0) + 1
+
+        att = today_attendance_map.get(worker.id)
+        if att is None:
+            today_status = "Unmarked"
+            check_in_time = None
+            unmarked_today += 1
+        else:
+            raw_att = (att.status or "Present").strip().lower()
+            if raw_att in {"absent", "leave", "off", "on leave"}:
+                today_status = "Absent" if raw_att == "absent" else att.status.capitalize()
+                absent_today += 1
+            else:
+                today_status = "Present"
+                present_today += 1
+            check_in_time = att.check_in_time.strftime("%I:%M %p") if att.check_in_time else None
+
+        workers.append(
+            {
+                "id": f"W{worker.id:03d}",
+                "raw_id": worker.id,
+                "name": worker.name,
+                "role": "Field Worker",
+                "block_id": worker.assigned_block,
+                "block": f"Block {worker.assigned_block}" if worker.assigned_block else "Unassigned",
+                "status": (user_status or "unknown").capitalize(),
+                "attendance_status": today_status,
+                "check_in_time": check_in_time,
+            }
+        )
+
+    total_workers = len(workers_rows)
+    attendance_pct = round((present_today / total_workers) * 100) if total_workers > 0 else 0
+
+    assigned_blocks = [
+        {
+            "id": b.id,
+            "label": f"Block {b.id}",
+            "area": float(b.area or 0),
+            "tea_variety": b.tea_variety or "Unspecified",
+            "plant_date": b.plant_date.isoformat() if b.plant_date else None,
+            "worker_count": worker_count_by_block.get(b.id, 0),
+            "disease_alert_count": 0,
+            "health_status": "Healthy",
+        }
+        for b in assigned_block_rows
+    ]
+
+    return {
+        "period": {
+            "start_date": resolved_start.isoformat(),
+            "end_date": resolved_end.isoformat(),
+        },
+        "role_scope": "supervised_blocks" if role == "supervisor" else "estate_blocks",
+        "assigned_blocks": assigned_blocks,
+        "workers": workers,
+        "attendance_summary": {
+            "date": today.isoformat(),
+            "total_workers": total_workers,
+            "present_today": present_today,
+            "absent_today": absent_today,
+            "unmarked_today": unmarked_today,
+            "attendance_percentage": attendance_pct,
+        },
     }
 
 
