@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -194,10 +194,41 @@ def get_operations_dashboard(
         for item in low_stock_rows
     ]
 
+    now_utc = datetime.utcnow()
+    completed_statuses = {"FINISHED", "COMPLETED"}
+    pending_statuses = {"QUEUED", "PENDING"}
+    in_progress_statuses = {"IN PROGRESS", "IN_PROGRESS", "ONGOING"}
+
+    all_task_meta = db.query(Task.status, Task.deadline).all()
+    task_summary = {
+        "total": len(all_task_meta),
+        "pending": 0,
+        "in_progress": 0,
+        "completed": 0,
+        "overdue": 0,
+    }
+    for task_status, task_deadline in all_task_meta:
+        normalized = (task_status or "").strip().upper()
+        if normalized in completed_statuses:
+            task_summary["completed"] += 1
+        else:
+            if normalized in pending_statuses:
+                task_summary["pending"] += 1
+            elif normalized in in_progress_statuses:
+                task_summary["in_progress"] += 1
+            if task_deadline is not None and task_deadline < now_utc:
+                task_summary["overdue"] += 1
+
     tasks_rows = db.query(Task).order_by(Task.created_at.desc()).limit(20).all()
     assigned_tasks = []
     for t in tasks_rows:
         assignee_names = ", ".join(w.name for w in t.workers) if t.workers else "Unassigned"
+        normalized_status = (t.status or "").strip().upper()
+        is_overdue = bool(
+            t.deadline is not None
+            and t.deadline < now_utc
+            and normalized_status not in completed_statuses
+        )
         assigned_tasks.append(
             {
                 "id": f"TSK-{t.id}",
@@ -208,6 +239,8 @@ def get_operations_dashboard(
                 "progress": _task_progress(t.status),
                 "priority": (t.priority or "MEDIUM").capitalize(),
                 "status": t.status,
+                "deadline": t.deadline.isoformat() if t.deadline else None,
+                "is_overdue": is_overdue,
             }
         )
 
@@ -218,6 +251,7 @@ def get_operations_dashboard(
         .scalar()
         or 0
     )
+    absent_today = max(0, total_workers - present_today)
     attendance_pct = round((present_today / total_workers) * 100) if total_workers > 0 else 0
 
     return {
@@ -228,6 +262,10 @@ def get_operations_dashboard(
         "low_stock_items": low_stock_items,
         "assigned_tasks": assigned_tasks,
         "attendance_percentage": attendance_pct,
+        "present_today": present_today,
+        "absent_today": absent_today,
+        "total_workers": total_workers,
+        "task_summary": task_summary,
     }
 
 
