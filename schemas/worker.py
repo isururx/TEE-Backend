@@ -36,6 +36,7 @@ class WorkerResponse(BaseModel):
     assigned_block: Optional[int] = None
     assigned_block_name: Optional[str] = None
     role: str = "Worker"
+    status: str = "active"
 
     class Config:
         from_attributes = True

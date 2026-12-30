@@ -5,6 +5,7 @@ from datetime import datetime
 from fastapi import HTTPException
 
 from app.db.models.task import Task, TaskWorker
+from app.db.models.user import USER_STATUS_ACTIVE, User
 from app.db.models.worker import Worker
 from app.db.models.plantation_block import PlantationBlock
 from app.schemas.task import TaskCreate, AllocationItem, WorkerTaskUpdate
@@ -116,7 +117,41 @@ def get_task_metrics_summary(db: Session) -> dict:
     }
 
 
+def _validate_active_workers(db: Session, worker_ids: List[int]) -> None:
+    if not worker_ids:
+        return
+    unique_ids = list(dict.fromkeys(worker_ids))
+    rows = (
+        db.query(Worker.id, Worker.name, User.status)
+        .join(User, User.id == Worker.id)
+        .filter(Worker.id.in_(unique_ids))
+        .all()
+    )
+    found_map = {r.id: (r.name, (r.status or "").strip().lower()) for r in rows}
+
+    missing = [w_id for w_id in unique_ids if w_id not in found_map]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Worker(s) not found: {', '.join(str(x) for x in missing)}",
+        )
+
+    inactive = [
+        f"{found_map[w_id][0]} ({found_map[w_id][1] or 'unknown'})"
+        for w_id in unique_ids
+        if found_map[w_id][1] != USER_STATUS_ACTIVE
+    ]
+    if inactive:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Cannot assign task to non-active worker(s): {', '.join(inactive)}. Only active workers can be assigned tasks.",
+        )
+
+
 def create_new_task(db: Session, data: TaskCreate) -> dict:
+    if data.worker_ids:
+        _validate_active_workers(db, data.worker_ids)
+
     block_id = data.block_id
     if not block_id:
         first_block = db.query(PlantationBlock).first()
@@ -196,6 +231,13 @@ def update_task_full(db: Session, task_id: int, data) -> dict:
 
     # Re-sync worker assignments if worker_ids provided
     if data.worker_ids is not None:
+        existing_ids = {
+            row.worker_id
+            for row in db.query(TaskWorker.worker_id).filter(TaskWorker.task_id == task_id).all()
+        }
+        newly_added = [w_id for w_id in data.worker_ids if w_id not in existing_ids]
+        if newly_added:
+            _validate_active_workers(db, newly_added)
         db.query(TaskWorker).filter(TaskWorker.task_id == task_id).delete()
         for w_id in data.worker_ids:
             db.add(TaskWorker(task_id=task_id, worker_id=w_id))

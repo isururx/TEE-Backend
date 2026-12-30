@@ -35,6 +35,9 @@ def format_worker(worker: Worker, db: Session) -> dict:
         if block:
             block_name = f"Block {block.id}"
 
+    user = db.query(User.status).filter(User.id == worker.id).first()
+    worker_status = ((user[0] if user else None) or "active").strip().lower()
+
     return {
         "id": worker.id,
         "name": worker.name,
@@ -45,7 +48,8 @@ def format_worker(worker: Worker, db: Session) -> dict:
         "phone_num": worker.phone_num,
         "assigned_block": worker.assigned_block,
         "assigned_block_name": block_name,
-        "role": "Worker"
+        "role": "Worker",
+        "status": worker_status,
     }
 
 
