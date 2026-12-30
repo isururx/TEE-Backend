@@ -84,6 +84,13 @@ class AdminUserCreate(BaseModel):
     phone_num: Optional[str] = None
     role: str = "Worker"
     status: str = USER_STATUS_ACTIVE
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    gender: Optional[str] = None
+    nic: Optional[str] = None
+    dob: Optional[date] = None
+    address: Optional[str] = None
+    assigned_block: Optional[int] = None
 
 
 class BulkUserCreateRequest(BaseModel):
@@ -215,23 +222,96 @@ def create_user_by_admin(
     if db.query(User).filter(User.name == name).first():
         raise HTTPException(status_code=400, detail="This username is already taken")
 
+    selected_role = data.role.strip() or "Worker"
+    is_worker_role = normalize_role(selected_role) == "worker"
+
+    phone_str = (data.phone_num or "").strip() or None
+    phone_digits = "".join(ch for ch in (phone_str or "") if ch.isdigit())
+    nic_digits = "".join(ch for ch in (data.nic or "") if ch.isdigit())
+    address_str = (data.address or "").strip() or None
+    first_name = (data.first_name or "").strip() or None
+    last_name = (data.last_name or "").strip() or None
+    gender_val = (data.gender or "").strip() or None
+
+    if is_worker_role:
+        missing_fields = []
+        if not nic_digits:
+            missing_fields.append("NIC")
+        if not data.dob:
+            missing_fields.append("Date of Birth")
+        if not address_str:
+            missing_fields.append("Address")
+        if not phone_digits:
+            missing_fields.append("Phone Number")
+        if missing_fields:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Missing required Worker fields: {', '.join(missing_fields)}",
+            )
+        if data.dob >= date.today():
+            raise HTTPException(status_code=400, detail="Date of Birth must be in the past")
+        if data.assigned_block is not None:
+            block_exists = (
+                db.query(PlantationBlock.id)
+                .filter(PlantationBlock.id == data.assigned_block)
+                .first()
+            )
+            if not block_exists:
+                raise HTTPException(status_code=400, detail="Selected plantation block does not exist")
+
+    password_hash = hash_password(data.password)
+
     _sync_sequence(db, "users")
     new_user = User(
         name=name,
+        first_name=first_name,
+        last_name=last_name,
         email=email,
-        phone_num=phone_str or None,
+        phone_num=(data.phone_num or "").strip() or None,
         password=hash_password(data.password),
         role=data.role.strip() or "Worker",
+        
         status=_normalize_user_status(data.status, USER_STATUS_ACTIVE),
+        gender=gender_val,
+        nic=nic_digits or None,
+        dob=data.dob,
+        address=address_str,
     )
+
     db.add(new_user)
     db.flush()
+
+    
+
+    worker_record = None
+    if is_worker_role:
+        worker_full_name = " ".join(p for p in [first_name or "", last_name or ""] if p) or name
+        worker_record = Worker(
+            id=new_user.id,
+            name=worker_full_name,
+            first_name=first_name,
+            last_name=last_name,
+            NIC=int(nic_digits),
+            dob=data.dob,
+            address=address_str,
+            email=email,
+            phone_num=int(phone_digits),
+            gender=gender_val,
+            assigned_block=data.assigned_block,
+            password=password_hash,
+        )
+        db.add(worker_record)
+        db.flush()
+
     _log_activity(db, current_user.id, "Created User", f"Admin {current_user.name} created user {new_user.name} ({new_user.role})")
     db.commit()
     db.refresh(new_user)
+    
+    if worker_record is not None:
+        db.refresh(worker_record)
+    
     background_tasks.add_task(_send_welcome_email_bg, new_user.email, new_user.name, data.password, new_user.role)
-    return _serialize_user_profile(new_user, None)
-
+    return _serialize_user_profile(new_user, worker_record)
 
 @router.post("/bulk", status_code=201)
 def bulk_create_users(

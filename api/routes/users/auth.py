@@ -522,7 +522,13 @@ async def verify_registration_otp(
         )
     )
 
-    if selected_role == "Worker" and payload["nic_digits"] and payload["dob"] and payload["address"] and payload["phone_digits"]:
+    if selected_role == "Worker":
+        if not (payload.get("nic_digits") and payload.get("dob") and payload.get("address") and payload.get("phone_digits")):
+            registration_otp_store.pop(email, None)
+            raise HTTPException(
+                status_code=400,
+                detail="Missing required Worker profile fields (NIC, Date of Birth, Address, Phone Number). Please register again.",
+            )
         db.add(
             Worker(
                 id=new_user.id,
