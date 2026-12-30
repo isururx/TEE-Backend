@@ -35,6 +35,61 @@ class SupplierCreate(BaseModel):
     email: Optional[str] = ""
 
 
+_COMPLETED_STATUSES = {"FINISHED", "COMPLETED"}
+_PENDING_STATUSES = {"QUEUED", "PENDING"}
+_IN_PROGRESS_STATUSES = {"IN PROGRESS", "IN_PROGRESS", "ONGOING"}
+
+
+def _build_task_summary_and_list(all_task_meta, tasks_rows, now_utc: datetime):
+    """Compute status/overdue summary counts and format recent tasks."""
+    task_summary = {
+        "total": len(all_task_meta),
+        "pending": 0,
+        "in_progress": 0,
+        "completed": 0,
+        "overdue": 0,
+    }
+    for task_status, task_deadline in all_task_meta:
+        normalized = (task_status or "").strip().upper()
+        if normalized in _COMPLETED_STATUSES:
+            task_summary["completed"] += 1
+        else:
+            if normalized in _PENDING_STATUSES:
+                task_summary["pending"] += 1
+            elif normalized in _IN_PROGRESS_STATUSES:
+                task_summary["in_progress"] += 1
+            if task_deadline is not None and task_deadline < now_utc:
+                task_summary["overdue"] += 1
+
+    assigned_tasks = []
+    for t in tasks_rows:
+        assignee_names = ", ".join(w.name for w in t.workers) if t.workers else "Unassigned"
+        normalized_status = (t.status or "").strip().upper()
+        is_overdue = bool(
+            t.deadline is not None
+            and t.deadline < now_utc
+            and normalized_status not in _COMPLETED_STATUSES
+        )
+        assigned_tasks.append(
+            {
+                "id": f"TSK-{t.id}",
+                "raw_id": t.id,
+                "title": t.description,
+                "assignee": assignee_names,
+                "role": "Worker",
+                "block_id": t.plantation_block_id,
+                "block": f"Block {t.plantation_block_id}" if t.plantation_block_id else "Unassigned",
+                "progress": _task_progress(t.status),
+                "priority": (t.priority or "MEDIUM").capitalize(),
+                "status": t.status,
+                "deadline": t.deadline.isoformat() if t.deadline else None,
+                "is_overdue": is_overdue,
+            }
+        )
+
+    return task_summary, assigned_tasks
+
+
 def _task_progress(status: Optional[str]) -> int:
     normalized = (status or "").upper()
     if normalized in ("FINISHED", "COMPLETED"):
@@ -195,54 +250,9 @@ def get_operations_dashboard(
     ]
 
     now_utc = datetime.utcnow()
-    completed_statuses = {"FINISHED", "COMPLETED"}
-    pending_statuses = {"QUEUED", "PENDING"}
-    in_progress_statuses = {"IN PROGRESS", "IN_PROGRESS", "ONGOING"}
-
     all_task_meta = db.query(Task.status, Task.deadline).all()
-    task_summary = {
-        "total": len(all_task_meta),
-        "pending": 0,
-        "in_progress": 0,
-        "completed": 0,
-        "overdue": 0,
-    }
-    for task_status, task_deadline in all_task_meta:
-        normalized = (task_status or "").strip().upper()
-        if normalized in completed_statuses:
-            task_summary["completed"] += 1
-        else:
-            if normalized in pending_statuses:
-                task_summary["pending"] += 1
-            elif normalized in in_progress_statuses:
-                task_summary["in_progress"] += 1
-            if task_deadline is not None and task_deadline < now_utc:
-                task_summary["overdue"] += 1
-
     tasks_rows = db.query(Task).order_by(Task.created_at.desc()).limit(20).all()
-    assigned_tasks = []
-    for t in tasks_rows:
-        assignee_names = ", ".join(w.name for w in t.workers) if t.workers else "Unassigned"
-        normalized_status = (t.status or "").strip().upper()
-        is_overdue = bool(
-            t.deadline is not None
-            and t.deadline < now_utc
-            and normalized_status not in completed_statuses
-        )
-        assigned_tasks.append(
-            {
-                "id": f"TSK-{t.id}",
-                "raw_id": t.id,
-                "title": t.description,
-                "assignee": assignee_names,
-                "role": "Worker",
-                "progress": _task_progress(t.status),
-                "priority": (t.priority or "MEDIUM").capitalize(),
-                "status": t.status,
-                "deadline": t.deadline.isoformat() if t.deadline else None,
-                "is_overdue": is_overdue,
-            }
-        )
+    task_summary, assigned_tasks = _build_task_summary_and_list(all_task_meta, tasks_rows, now_utc)
 
     total_workers = len(workers_rows)
     present_today = (
