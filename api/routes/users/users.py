@@ -28,6 +28,7 @@ from app.core.validators import (
 )
 from app.db.database import get_db
 from app.db.models.activity_log import ActivityLog
+from app.db.models.plantation_block import PlantationBlock
 from app.db.models.user import (
     USER_STATUS_ACTIVE,
     USER_STATUS_DEACTIVATED,
