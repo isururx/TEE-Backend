@@ -25,8 +25,15 @@ class RegisterRequest(BaseModel):
 
 
 class Verify2FARequest(BaseModel):
-    user_id: int
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
     otp: str
+
+
+class ResendOtpRequest(BaseModel):
+    user_id: Optional[int] = None
+    challenge_id: Optional[str] = None
+    method: str = "email"
 
 
 class ForgotPasswordRequest(BaseModel):

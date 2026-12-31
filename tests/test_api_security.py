@@ -8,6 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.routes.users import auth as auth_routes
+from app.services import auth_service
 from app.core.security import SECRET_KEY, create_access_token
 from app.db.database import Base, get_db
 from app.db.models.plantation_block import PlantationBlock
@@ -160,7 +161,7 @@ class ApiSecurityTestCase(unittest.TestCase):
 
     def test_register_requires_email_otp_then_creates_inactive_worker_until_admin_approves(self):
         auth_routes.registration_otp_store.clear()
-        with patch.object(auth_routes, "send_otp_email") as mock_send_email:
+        with patch.object(auth_service, "send_otp_email") as mock_send_email:
             res = self.client.post(
                 "/api/auth/register",
                 json={
