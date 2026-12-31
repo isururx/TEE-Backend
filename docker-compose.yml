@@ -1,0 +1,42 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tee-backend:local
+    container_name: tee-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      UPLOADS_DIR: /app/uploads
+    volumes:
+      - tee-uploads:/app/uploads
+    expose:
+      - "8000"
+    networks:
+      - tee-internal
+
+  frontend:
+    build:
+      context: ../TEE
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    image: tee-frontend:local
+    container_name: tee-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    networks:
+      - tee-internal
+
+networks:
+  tee-internal:
+    driver: bridge
+
+volumes:
+  tee-uploads:
