@@ -374,7 +374,7 @@ class ApiSecurityTestCase(unittest.TestCase):
 
     def test_admin_user_create_bulk_search_and_delete(self):
         headers = self._headers(self.admin)
-        with patch("app.api.routes.users.users.send_welcome_credentials_email") as mock_welcome:
+        with patch("app.services.user_service.send_welcome_credentials_email") as mock_welcome:
             create_res = self.client.post(
                 "/api/users",
                 headers=headers,
@@ -438,7 +438,7 @@ class ApiSecurityTestCase(unittest.TestCase):
         self.assertEqual(ok_res.status_code, 200)
 
     def test_worker_complete_profile_creates_worker_record(self):
-        with patch("app.api.routes.users.users.send_welcome_credentials_email"):
+        with patch("app.services.user_service.send_welcome_credentials_email"):
             create_res = self.client.post(
                 "/api/users",
                 headers=self._headers(self.admin),
