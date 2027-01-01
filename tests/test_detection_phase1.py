@@ -314,7 +314,8 @@ class DetectionPhase1TestCase(unittest.TestCase):
         self.assertEqual(protected_res.json()["user"]["id"], self.sup_a.id)
         blocks_res = self.client.get("/api/blocks", headers=self._auth_header(self.sup_a))
         self.assertEqual(blocks_res.status_code, 200)
-        self.assertEqual(len(blocks_res.json()), 3)
+        # Supervisors only see blocks assigned to them; the other two blocks are scoped out.
+        self.assertEqual(len(blocks_res.json()), 1)
 
 
 if __name__ == "__main__":
