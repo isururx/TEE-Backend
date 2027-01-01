@@ -6,7 +6,7 @@ The service provides authentication and role-based access control, tea-leaf dise
 
 ## Architecture
 
-- **API:** FastAPI, Python 3.11, REST/JSON
+- **API:** FastAPI, Python 3.12, REST/JSON
 - **Persistence:** SQLAlchemy with PostgreSQL (SQLite is used by selected isolated tests)
 - **AI inference:** TensorFlow/Keras CNN model stored at `models/tee_leaf_model.keras`
 - **Authentication:** JWT and OTP workflows; email via SMTP and SMS via Text.lk when configured
@@ -16,7 +16,7 @@ The application modules live in the existing top-level directories. The `app/` p
 
 ## Local development
 
-Use Python 3.11. From the repository root:
+Use Python 3.12. From the repository root:
 
 ```bash
 python -m venv .venv
@@ -61,7 +61,7 @@ Never commit `.env`, database credentials, SMTP passwords, SMS tokens, or JWT se
 
 ## Docker
 
-The repository-root Dockerfile builds a Python 3.11 image containing the FastAPI application and TensorFlow model.
+The repository-root Dockerfile builds a Python 3.12 image containing the FastAPI application and TensorFlow model.
 
 Build from the backend repository root:
 
