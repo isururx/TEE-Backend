@@ -1,8 +1,12 @@
 name: Deploy TEE to VPS
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Publish Backend Image"]
+    types: [completed]
     branches: [main]
+  repository_dispatch:
+    types: [frontend-image-published]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +19,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy production containers
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Check deployment secrets
