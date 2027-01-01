@@ -19,7 +19,7 @@ services:
 
   frontend:
     build:
-      context: ../TEE
+      context: ../../TEE
       dockerfile: Dockerfile
       args:
         VITE_API_BASE_URL: ""
