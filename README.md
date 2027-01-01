@@ -1,655 +1,149 @@
-# 🌱 TEE Backend
+# TEE Backend
 
-<p align="center">
-  <img src="https://readme-typing-svg.demolab.com/?font=Fira+Code&size=24&duration=3000&pause=1000&color=2E8B57&center=true&vCenter=true&width=650&lines=AI-Powered+Tea+Estate+Management;FastAPI+%7C+PostgreSQL+%7C+Machine+Learning;Smart+Agriculture+for+Sri+Lankan+Tea+Estates" alt="Typing Animation" />
-</p>
+FastAPI backend for **TEE — AI-Based Tea Disease Detection & Estate Management System**.
 
-<p align="center">
-  <strong>TEE — AI-Based Tea Disease Detection & Estate Management System</strong>
-</p>
+The service provides authentication and role-based access control, tea-leaf disease inference, plantation-block and worker management, tasks, attendance, inventory, supplier management, dashboards, analytics, and report generation.
 
-<p align="center">
-  <a href="https://github.com/isururx/TEE-Backend">
-    <img src="https://img.shields.io/github/stars/isururx/TEE-Backend?style=for-the-badge" alt="Stars">
-  </a>
-  <a href="https://github.com/isururx/TEE-Backend/issues">
-    <img src="https://img.shields.io/github/issues/isururx/TEE-Backend?style=for-the-badge" alt="Issues">
-  </a>
-  <a href="https://github.com/isururx/TEE-Backend">
-    <img src="https://img.shields.io/github/last-commit/isururx/TEE-Backend?style=for-the-badge" alt="Last Commit">
-  </a>
-  <img src="https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI">
-  <img src="https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/PostgreSQL-Database-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL">
-</p>
+## Architecture
 
----
+- **API:** FastAPI, Python 3.11, REST/JSON
+- **Persistence:** SQLAlchemy with PostgreSQL (SQLite is used by selected isolated tests)
+- **AI inference:** TensorFlow/Keras CNN model stored at `models/tee_leaf_model.keras`
+- **Authentication:** JWT and OTP workflows; email via SMTP and SMS via Text.lk when configured
+- **Uploads:** filesystem storage under `uploads/` (persist this directory in production)
 
-## 📖 About
+The application modules live in the existing top-level directories. The `app/` package exposes those modules through repository-relative symlinks so existing `app.*` imports and tests resolve consistently. Keep those symlinks when packaging or deploying the source.
 
-TEE Backend is the backend service for an **AI-powered Tea Estate Management System** designed to modernize tea estate operations through centralized digital management and machine-learning-based disease detection.
+## Local development
 
-The backend provides RESTful APIs for:
-
-* 🔐 Authentication & authorization
-* 👥 User management
-* 🌿 Tea disease detection
-* 🗺️ Plantation block management
-* 👷 Worker management
-* 📋 Task management
-* 🕒 Attendance management
-* 📊 Operational metrics
-* 🤖 AI model inference
-* 🗄️ Database operations
-
-The system is designed around a modular service-oriented backend architecture using **FastAPI**, **SQLAlchemy**, **PostgreSQL**, and an integrated ML inference layer.
-
----
-
-# 🏗️ System Architecture
-
-```text
-                         ┌──────────────────────┐
-                         │      React Web App   │
-                         └──────────┬───────────┘
-                                    │
-                              REST / JSON
-                                    │
-                                    ▼
-                         ┌──────────────────────┐
-                         │     FastAPI Backend  │
-                         │                      │
-                         │      /api            │
-                         └──────────┬───────────┘
-                                    │
-              ┌─────────────────────┼─────────────────────┐
-              │                     │                     │
-              ▼                     ▼                     ▼
-       ┌─────────────┐       ┌─────────────┐       ┌─────────────┐
-       │ API Routers │       │   Services  │       │   Schemas   │
-       │             │──────▶│             │──────▶│  Pydantic   │
-       └─────────────┘       └──────┬──────┘       └─────────────┘
-                                    │
-                      ┌─────────────┴─────────────┐
-                      │                           │
-                      ▼                           ▼
-              ┌──────────────┐            ┌──────────────┐
-              │ PostgreSQL   │            │ ML Inference │
-              │   Database   │            │    Service   │
-              └──────────────┘            └──────────────┘
-```
-
----
-
-# 🚀 Technology Stack
-
-| Layer             | Technology                     |
-| ----------------- | ------------------------------ |
-| Language          | Python                         |
-| Web Framework     | FastAPI                        |
-| ORM               | SQLAlchemy                     |
-| Database          | PostgreSQL                     |
-| Validation        | Pydantic                       |
-| AI/ML             | CNN-based image classification |
-| API Standard      | REST                           |
-| API Specification | OpenAPI                        |
-| API Documentation | Swagger UI / ReDoc             |
-| Authentication    | Login + 2FA                    |
-| Architecture      | Router → Service → Database    |
-| Version Control   | Git / GitHub                   |
-
----
-
-# 🔌 API Architecture
-
-The backend exposes APIs through the `/api` prefix.
-
-```text
-/api
-│
-├── /auth
-│   ├── login
-│   ├── verify-2fa
-│   ├── worker-login
-│   └── protected
-│
-├── /detection
-│   └── detect
-│
-├── /users
-│
-├── /blocks
-│   ├── CRUD
-│   ├── harvest-history
-│   └── activities
-│
-├── /workers
-│   └── CRUD
-│
-├── /tasks
-│   ├── CRUD
-│   ├── status
-│   └── metrics
-│
-└── /attendance
-    ├── records
-    └── metrics
-```
-
----
-
-# 📚 API Documentation
-
-TEE Backend uses FastAPI's automatic **OpenAPI specification generation**.
-
-Once the backend is running:
-
-### Swagger UI
-
-```text
-http://localhost:8000/docs
-```
-
-### ReDoc
-
-```text
-http://localhost:8000/redoc
-```
-
-### OpenAPI JSON
-
-```text
-http://localhost:8000/openapi.json
-```
-
-The application is configured with the API title **TEE Backend** and version **1.0.0**.
-
----
-
-# 🔐 Authentication
-
-TEE implements a multi-step authentication workflow.
-
-```text
-┌──────────────┐
-│    Client    │
-└──────┬───────┘
-       │
-       │ POST /api/auth/login
-       ▼
-┌──────────────────┐
-│ Credential Check │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Generate 6-digit │
-│       OTP        │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│   SMS Delivery   │
-└────────┬─────────┘
-         │
-         │ POST /verify-2fa
-         ▼
-┌──────────────────┐
-│  Verify OTP      │
-└────────┬─────────┘
-         │
-         ▼
-┌──────────────────┐
-│ Authenticated    │
-│      User        │
-└──────────────────┘
-```
-
-### Authentication Endpoints
-
-| Method | Endpoint                 | Description           |
-| ------ | ------------------------ | --------------------- |
-| POST   | `/api/auth/login`        | Authenticate user     |
-| POST   | `/api/auth/verify-2fa`   | Verify OTP            |
-| POST   | `/api/auth/worker-login` | Worker authentication |
-| GET    | `/api/auth/protected`    | Protected endpoint    |
-
----
-
-# 🤖 AI Disease Detection
-
-The disease detection service accepts a tea leaf image and sends it through the ML inference pipeline.
-
-```text
-Image Upload
-     │
-     ▼
-Image Validation
-     │
-     ▼
-Preprocessing
-     │
-     ▼
-CNN Model
-     │
-     ▼
-Disease Prediction
-     │
-     ▼
-Confidence Score
-     │
-     ▼
-Treatment Recommendation
-     │
-     ▼
-Database Record
-```
-
-### Endpoint
-
-```http
-POST /api/detection/detect
-```
-
-### Request
-
-```text
-Content-Type: multipart/form-data
-```
-
-| Parameter | Type | Required |
-| --------- | ---- | -------- |
-| image     | File | Yes      |
-
-### Example
+Use Python 3.11. From the repository root:
 
 ```bash
-curl -X POST \
-  http://localhost:8000/api/detection/detect \
-  -F "image=@tea_leaf.jpg"
-```
+python -m venv .venv
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+# Linux/macOS
+# source .venv/bin/activate
 
----
-
-# 🌿 Plantation Block API
-
-The Block API manages plantation areas and their associated operational records.
-
-### Available Operations
-
-| Method | Endpoint                                             |
-| ------ | ---------------------------------------------------- |
-| GET    | `/api/blocks`                                        |
-| GET    | `/api/blocks/{block_id}`                             |
-| POST   | `/api/blocks`                                        |
-| PUT    | `/api/blocks/{block_id}`                             |
-| DELETE | `/api/blocks/{block_id}`                             |
-| GET    | `/api/blocks/{block_id}/harvest-history`             |
-| POST   | `/api/blocks/{block_id}/harvest-history`             |
-| DELETE | `/api/blocks/{block_id}/harvest-history/{record_id}` |
-| GET    | `/api/blocks/{block_id}/activities`                  |
-
----
-
-# 👷 Worker API
-
-| Method | Endpoint                   | Description      |
-| ------ | -------------------------- | ---------------- |
-| GET    | `/api/workers`             | Retrieve workers |
-| GET    | `/api/workers/{worker_id}` | Retrieve worker  |
-| POST   | `/api/workers`             | Create worker    |
-| PUT    | `/api/workers/{worker_id}` | Update worker    |
-| DELETE | `/api/workers/{worker_id}` | Delete worker    |
-
----
-
-# 📋 Task API
-
-| Method | Endpoint                      | Description    |
-| ------ | ----------------------------- | -------------- |
-| GET    | `/api/tasks`                  | Retrieve tasks |
-| GET    | `/api/tasks/metrics`          | Task metrics   |
-| POST   | `/api/tasks`                  | Create task    |
-| PUT    | `/api/tasks/{task_id}/status` | Update status  |
-| PUT    | `/api/tasks/{task_id}`        | Update task    |
-| DELETE | `/api/tasks/{task_id}`        | Delete task    |
-
----
-
-# 🕒 Attendance API
-
-| Method | Endpoint                  | Description         |
-| ------ | ------------------------- | ------------------- |
-| GET    | `/api/attendance`         | Retrieve attendance |
-| GET    | `/api/attendance/metrics` | Attendance metrics  |
-| POST   | `/api/attendance`         | Log attendance      |
-
----
-
-# 🧪 Testing
-
-The backend follows an API testing workflow covering:
-
-```text
-Development
-    │
-    ▼
-Unit Testing
-    │
-    ▼
-API Testing
-    │
-    ▼
-Integration Testing
-    │
-    ▼
-Regression Testing
-```
-
-Testing can be performed using:
-
-* Pytest
-* Swagger UI
-* Postman
-* Automated CI tests
-
----
-
-# ⚙️ CI/CD Pipeline
-
-The target engineering workflow is:
-
-```text
-                 ┌─────────────┐
-                 │    Git Push │
-                 └──────┬──────┘
-                        │
-                        ▼
-                ┌───────────────┐
-                │  CI Pipeline  │
-                └──────┬────────┘
-                       │
-             ┌─────────┼─────────┐
-             ▼         ▼         ▼
-          Linting    Testing   Security
-             │         │         │
-             └─────────┼─────────┘
-                       ▼
-                 Build Validation
-                       │
-                       ▼
-                ┌───────────────┐
-                │  Docker Build │
-                └──────┬────────┘
-                       │
-                       ▼
-                ┌───────────────┐
-                │ CD / Deploy   │
-                └───────────────┘
-```
-
-### Pipeline Goals
-
-* Automated testing on code changes
-* Build validation
-* Dependency/security checks
-* Reproducible builds
-* Automated deployment
-* Reduced manual deployment errors
-
----
-
-# 📊 Engineering Metrics
-
-The project tracks software-engineering metrics alongside functional development.
-
-| Metric                     | Description                       |
-| -------------------------- | --------------------------------- |
-| API Coverage               | Implemented API endpoints         |
-| API Documentation Coverage | Documented endpoints              |
-| Test Pass Rate             | Successful automated tests        |
-| Test Coverage              | Code exercised by tests           |
-| CI Success Rate            | Successful CI pipeline executions |
-| Deployment Success Rate    | Successful deployments            |
-| API Response Time          | Backend latency                   |
-| Error Rate                 | Failed API requests               |
-| Code Quality               | Static analysis results           |
-| Pull Requests              | Reviewed team contributions       |
-| Commit Activity            | Development activity              |
-
-> Metrics should be updated from actual CI/GitHub/test data rather than manually estimated values.
-
----
-
-# 🗄️ Database Architecture
-
-The backend uses **PostgreSQL** as the primary relational database.
-
-```text
-FastAPI
-   │
-   ▼
-Service Layer
-   │
-   ▼
-SQLAlchemy ORM
-   │
-   ▼
-PostgreSQL
-```
-
-Pydantic schemas are used to validate API request and response structures.
-
-Example:
-
-```python
-class BlockCreate(BaseModel):
-    area: float
-    tea_variety: Optional[str] = None
-    plant_date: Optional[date] = None
-    supervisor_id: Optional[int] = None
-```
-
----
-
-# 📁 Project Structure
-
-```text
-TEE-Backend/
-│
-├── api/
-│   ├── router.py
-│   └── routes/
-│       ├── users/
-│       ├── detection/
-│       ├── blocks/
-│       ├── workers/
-│       ├── tasks/
-│       └── attendance/
-│
-├── core/
-│
-├── db/
-│   ├── database.py
-│   └── models/
-│
-├── ml/
-│
-├── models/
-│
-├── schemas/
-│
-├── services/
-│
-├── main.py
-├── requirements.txt
-└── README.md
-```
-
----
-
-# 🛠️ Local Development
-
-## 1. Clone Repository
-
-```bash
-git clone https://github.com/isururx/TEE-Backend.git
-cd TEE-Backend
-```
-
-## 2. Create Virtual Environment
-
-```bash
-python -m venv venv
-```
-
-### Windows
-
-```bash
-venv\Scripts\activate
-```
-
-### Linux / macOS
-
-```bash
-source venv/bin/activate
-```
-
-## 3. Install Dependencies
-
-```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## 4. Configure Environment Variables
+Create a local `.env` file based on [`.env.example`](.env.example). Set a valid PostgreSQL `DATABASE_URL` and a strong `JWT_SECRET_KEY`.
 
-Create a `.env` file:
-
-```env
-DATABASE_URL=postgresql://username:password@localhost:5432/tee
-```
-
-Add other required service credentials according to the environment configuration.
-
-## 5. Run Backend
+Run the API:
 
 ```bash
-uvicorn main:app --reload
+uvicorn app.main:app --reload
 ```
 
-The API will be available at:
+- API root: `http://127.0.0.1:8000/`
+- Health check: `http://127.0.0.1:8000/health`
+- Swagger UI: `http://127.0.0.1:8000/docs`
+- ReDoc: `http://127.0.0.1:8000/redoc`
+- OpenAPI JSON: `http://127.0.0.1:8000/openapi.json`
+
+## Environment variables
+
+| Variable | Required | Purpose |
+|---|---:|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `JWT_SECRET_KEY` | Yes | Secret used to sign JWTs; use a long random value |
+| `CORS_ORIGINS` | Production | Comma-separated allowed browser origins |
+| `UPLOADS_DIR` | No | Upload storage directory; defaults to repository `uploads/` |
+| `OTP_DEBUG_LOG` | No | Development-only OTP logging; **must be false in production** |
+| `SMTP_HOST`, `SMTP_PORT` | For email OTP | SMTP server configuration |
+| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` | For email OTP | SMTP credentials and sender |
+| `TEXTLK_API_TOKEN`, `TEXTLK_SENDER_ID` | For SMS OTP | Text.lk account credentials |
+| `ALERT_RECIPIENT_EMAIL` | No | Optional low-stock alert recipient |
+
+Never commit `.env`, database credentials, SMTP passwords, SMS tokens, or JWT secrets. The `.env.example` file contains placeholders only.
+
+## Docker
+
+The repository-root Dockerfile builds a Python 3.11 image containing the FastAPI application and TensorFlow model.
+
+Build from the backend repository root:
+
+```bash
+docker build -t tee-backend .
+```
+
+Run the backend container (a reachable PostgreSQL database and environment file are required):
+
+```bash
+docker run --rm --env-file .env -p 8000:8000 -v tee-uploads:/app/uploads tee-backend
+```
+
+The container exposes port 8000. In the coordinated stack, do not publish this port publicly; the frontend Nginx service reaches it over the private Docker network.
+
+## Coordinated frontend + backend deployment
+
+The `docker-compose.yml` file in this repository describes the two-service demonstration stack:
+
+- `backend`: FastAPI + TensorFlow, with a persistent upload volume
+- `frontend`: React/Vite static build served by Nginx
+- Nginx proxies `/api/` and `/uploads/` to the backend container
+- Only the frontend port is published to the host (default `8080`)
+
+The Compose file expects the frontend repository to be available beside this repository in a directory named `TEE`:
 
 ```text
-http://localhost:8000
+workspace/
+├── TEE/             # frontend repository
+└── TEE-Backend/     # this backend repository
 ```
 
----
+After both working copies are present and the backend `.env` file is configured:
 
-# 📈 Repository Activity
-
-### Contributors
-
-<a href="https://github.com/isururx/TEE-Backend/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=isururx/TEE-Backend" alt="TEE Backend Contributors"/>
-</a>
-
-### Contribution Graph
-
-<a href="https://github.com/isururx/TEE-Backend/graphs/contributors">
-  <img src="https://github-readme-activity-graph.vercel.app/graph?username=isururx&repo=TEE-Backend&theme=github-compact&hide_border=true" alt="TEE Backend Contribution Graph"/>
-</a>
-
----
-
-# 👥 Development Team
-
-TEE is developed as a collaborative first-year ICT project.
-
-| Role               | Responsibility                               |
-| ------------------ | -------------------------------------------- |
-| AI/ML Engineer     | Disease detection and ML integration         |
-| Frontend Developer | React UI and dashboard development           |
-| Frontend Developer | User interfaces and reporting                |
-| Backend Developer  | API and authentication services              |
-| Backend Developer  | Database, inventory and operational services |
-
----
-
-# 🔄 Development Workflow
-
-```text
-Issue
-  ↓
-Development Branch
-  ↓
-Implementation
-  ↓
-Pull Request
-  ↓
-Code Review
-  ↓
-CI Validation
-  ↓
-Merge
-  ↓
-Build
-  ↓
-Deployment
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs -f backend
 ```
 
----
+Open `http://localhost:8080`. Override the host port with `WEB_PORT=80` if port 80 is available.
 
-# 📌 Current Project Status
+The database is intentionally **not** provisioned by this Compose file. Use the project's existing PostgreSQL provider or a separately managed PostgreSQL instance. Set `DATABASE_URL` to a host reachable from the Docker container; `localhost` inside a container refers to that container, not your computer.
 
-### Backend
+To stop the stack:
 
-| Component             | Status            |
-| --------------------- | ----------------- |
-| FastAPI Application   | 🟢 Active         |
-| REST API              | 🟢 Active         |
-| Authentication        | 🟢 Implemented    |
-| 2FA                   | 🟢 Implemented    |
-| Disease Detection     | 🟢 Integrated     |
-| User Management       | 🟢 Implemented    |
-| Plantation Blocks     | 🟢 Implemented    |
-| Worker Management     | 🟢 Implemented    |
-| Task Management       | 🟢 Implemented    |
-| Attendance            | 🟢 Implemented    |
-| Inventory             | 🟡 In Development |
-| Analytics             | 🟡 In Development |
-| CI/CD                 | 🟡 In Development |
-| Production Deployment | 🟡 Planned        |
+```bash
+docker compose down
+```
 
----
+To stop and also remove the named upload volume (this permanently deletes uploaded detection images):
 
-# 📖 Documentation
+```bash
+docker compose down --volumes
+```
 
-* **API Documentation:** `/docs`
-* **Alternative API Documentation:** `/redoc`
-* **OpenAPI Specification:** `/openapi.json`
-* **Architecture Documentation:** Project documentation
-* **Database Design:** ERD documentation
+## Resource considerations
 
----
+TensorFlow is included in the backend image and the model is loaded into memory by the inference module. A small VPS may be sufficient for a low-traffic demonstration of the non-AI features, but **do not assume a 2 GB RAM VPS can reliably run the full TensorFlow backend and model**. Measure actual idle and inference memory before selecting the production VPS. The SRS's larger server specification remains the project's documented target; this demo deployment should be benchmarked separately.
 
-# 🎯 Project Goals
+## Tests
 
-TEE aims to provide a centralized digital platform for tea estate operations by combining:
+Install the test runner in the development environment:
 
-**AI Disease Detection + Estate Management + Workforce Management + Inventory + Analytics**
+```bash
+pip install pytest
+pytest -q
+```
 
-into a single integrated platform.
+Tests use isolated SQLite fixtures where appropriate. A successful test run does not replace a production PostgreSQL integration check or a real image-inference smoke test.
 
----
+## Security and operations checklist
 
-<p align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=0:2E8B57,100:66CDAA&height=120&section=footer" alt="Footer Animation"/>
-</p>
+- Use HTTPS at the public reverse proxy (for example, Nginx + Let's Encrypt).
+- Keep PostgreSQL private and use a dedicated least-privilege database user.
+- Keep `JWT_SECRET_KEY` and provider credentials outside Git.
+- Set `OTP_DEBUG_LOG=false` in production.
+- Persist and back up `/app/uploads` if detection images must survive container replacement.
+- Restrict inbound VPS firewall access to SSH and the public web ports.
+- Review logs without exposing OTPs, tokens, or credentials.
+- Run database backups and test restoration before relying on the deployment.
 
-<p align="center">
-  <strong>🌱 TEE — Smart Technology for Smarter Tea Estates</strong>
-</p>
+## Related repository
 
-<p align="center">
-  Built with ❤️ by the TEE Development Team
-</p>
+- [TEE Frontend](https://github.com/isururx/TEE)
