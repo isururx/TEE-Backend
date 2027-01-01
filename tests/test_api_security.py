@@ -443,7 +443,16 @@ class ApiSecurityTestCase(unittest.TestCase):
             create_res = self.client.post(
                 "/api/users",
                 headers=self._headers(self.admin),
-                json={"name": "new_w", "email": "new_w@tee.lk", "password": "TempPass123", "role": "Worker"},
+                json={
+                    "name": "new_w",
+                    "email": "new_w@tee.lk",
+                    "password": "TempPass123",
+                    "role": "Worker",
+                    "phone_num": "0771234567",
+                    "nic": "199912345678",
+                    "dob": "1999-05-10",
+                    "address": "Block A Line 2",
+                },
             )
             self.assertEqual(create_res.status_code, 201)
             new_uid = create_res.json()["id"]
