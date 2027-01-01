@@ -1,6 +1,6 @@
 # TensorFlow requires a glibc-based image. The project model is included
 # in the repository at models/tee_leaf_model.keras.
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
