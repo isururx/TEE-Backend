@@ -14,7 +14,7 @@ class ExportableReportsApiTests(unittest.TestCase):
         self.current_user = type(
             "User",
             (),
-            {"id": 1, "role": "Manager", "status": "active"},
+            {"id": 1, "name": "test_manager", "role": "Manager", "status": "active"},
         )()
 
         def override_db():
