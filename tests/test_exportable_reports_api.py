@@ -1,6 +1,6 @@
 from datetime import date
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
@@ -18,7 +18,7 @@ class ExportableReportsApiTests(unittest.TestCase):
         )()
 
         def override_db():
-            yield object()
+            yield Mock()
 
         def override_user():
             return self.current_user
